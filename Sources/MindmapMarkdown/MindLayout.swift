@@ -134,7 +134,7 @@ struct MindLayout {
                 .min { abs($0.frame.midY - cur.frame.midY) < abs($1.frame.midY - cur.frame.midY) }?.id ?? columns[next].id
         }
         switch direction {
-        case .down where style != .outline && cur.depth > 0, .up where style != .outline && cur.depth > 0:
+        case .down where (style == .topDown || style == .board) && cur.depth > 0, .up where (style == .topDown || style == .board) && cur.depth > 0:
             let j = direction == .down ? i + 1 : i - 1
             guard nodes.indices.contains(j) else { return nil }
             if direction == .up && cur.depth == 1 { return cur.parent }

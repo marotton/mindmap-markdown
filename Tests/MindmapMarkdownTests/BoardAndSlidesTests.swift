@@ -54,6 +54,15 @@ import XCTest
         XCTAssertNil(l.neighbor(of: id("To do"), .left)); XCTAssertEqual(l.neighbor(of: id("To do"), .down), id("Write the page #web")); XCTAssertNil(l.neighbor(of: id("Price"), .down)); XCTAssertEqual(l.neighbor(of: id("To do"), .up), map.id)
     }
 
+    func testCardsStayInOrder() {
+        func after(_ move: [String], _ before: String?, _ parent: String = "Y") -> String {
+            var m = n("M", [n("X", [n("a"), n("b")]), n("Y", [n("c"), n("d"), n("e")])])
+            m.move(move.map { id($0, in: m) }, under: id(parent, in: m), before: before.map { id($0, in: m) }); return outline(m)
+        }
+        XCTAssertEqual(after(["a", "b"], "c"), "M(X,Y(a,b,c,d,e))"); XCTAssertEqual(after(["a", "b"], nil), "M(X,Y(c,d,e,a,b))"); XCTAssertEqual(after(["a", "d"], "d"), "M(X(b),Y(c,a,d,e))")
+        XCTAssertEqual(after(["e"], "c"), "M(X(a,b),Y(e,c,d))"); XCTAssertEqual(after(["c", "e"], "e"), "M(X(a,b),Y(d,c,e))"); XCTAssertEqual(after(["Y"], "X", "M"), "M(Y(c,d,e),X(a,b))")
+    }
+
     func testTheBoardInTheEditor() throws {
         let doc = MindMapDocument(root: map), ui = EditorUIState(); ui.showInbox = true
         doc.suggest([.add(n("Ask Sam"), parent: id("Doing"), before: nil)], client: "Claude", reason: "Someone has to approve it.")

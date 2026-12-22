@@ -393,11 +393,7 @@ struct ContentView: View {
         let ids = picked.contains(id) ? picked : [id]
         document.adopt(ids + [slot.parent, slot.before], undo: undoManager)
         document.apply(ids.count == 1 ? "Move Topic" : "Move Topics", undo: undoManager) { map in
-            // Something that moves can't be what the rest goes in front of.
-            let siblings = map.find(slot.parent)?.children.map(\.id) ?? []
-            let at = slot.before.flatMap { siblings.firstIndex(of: $0) }
-            let before = at.flatMap { siblings[$0...].first { !ids.contains($0) } }
-            for id in ids { _ = MapEdit.move(id, parent: slot.parent, before: before).apply(to: &map) }
+            map.move(ids, under: slot.parent, before: slot.before)
         }
     }
 
