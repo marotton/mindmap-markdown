@@ -24,9 +24,17 @@ enum FileNameSync {
             return
         }
         guard url.deletingPathExtension().lastPathComponent != name else { return }
-        let target = uniqueURL(for: name, next: url)
+        let target = uniqueURL(for: name, next: url), old = AIChangeLog.key(url)
         doc.move(to: target) { error in
-            if let error { NSLog("Mindmap Markdown: couldn't rename file: \(error.localizedDescription)") }
+            if let error { NSLog("Mindmap Markdown: couldn't rename file: \(error.localizedDescription)"); return }
+            // What's remembered about AI changes goes by file.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let new = doc.fileURL ?? target
+                    AIChangeLog.shared.move(old, to: new)
+                    AIServer.shared.tools.fileMoved(from: URL(fileURLWithPath: old), to: new)
+                }
+            }
         }
     }
 

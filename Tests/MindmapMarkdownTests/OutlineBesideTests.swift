@@ -94,6 +94,29 @@ import XCTest
         XCTAssertFalse(w.isVisible)
     }
 
+    // MARK: Suggestions
+
+    func testCancellingANewTopicKeepsTheSuggestionItWasAddedTo() throws {
+        let doc = MindMapDocument(root: MindNode(title: "M", children: [MindNode(title: "A")])), ui = EditorUIState(), w = show(doc, ui, beside: false); defer { w.contentView = nil }
+        key(53, "\u{1b}", w)
+        for (code, chars) in [(UInt16(48), "\t"), (36, "\r")] {
+            let new = MindNode(title: "From AI"), count = doc.root.children.count
+            doc.suggest([.add(new, parent: doc.root.id, before: nil)], client: "Claude"); settle(0.3)
+            ui.selection = new.id; settle(0.2); key(code, chars, w); settle(0.3)
+            let field = try XCTUnwrap(views(NSTextField.self, in: w.contentView!).first { $0.placeholderString == "New idea" })
+            (field.currentEditor() as? NSTextView)?.doCommand(by: #selector(NSResponder.cancelOperation(_:))); settle(0.3)
+            XCTAssertNil(ui.editing); XCTAssertEqual(doc.root.children.count, count + 1); XCTAssertEqual(doc.root.children.last?.title, "From AI"); XCTAssertEqual(doc.root.children.last?.children, [])
+        }
+    }
+
+    func testASuggestedThoughtIsShownInItsPanel() throws {
+        let doc = MindMapDocument(root: MindNode(title: "M", children: [MindNode(title: "A")])), ui = EditorUIState(), w = show(doc, ui, beside: false); defer { w.contentView = nil }
+        ui.showInbox = false; ui.selection = doc.root.id; settle(0.2)
+        doc.suggest([.add(MindNode(title: MindNode.inboxTitle, children: [MindNode(title: "thought")]), parent: doc.root.id, before: nil)], client: "Claude"); settle(0.5)
+        XCTAssertEqual(ui.selection, doc.root.id); XCTAssertTrue(ui.showInbox); XCTAssertEqual(ui.foundThought, doc.review.display.inbox.first?.id); XCTAssertNotNil(ui.foundThought)
+        ui.revealRequest = doc.review.display.inbox[0].id; settle(0.3); XCTAssertEqual(ui.selection, doc.root.id)
+    }
+
     func testLayoutFitsTheSide() {
         let long = MindNode(title: "M", children: [MindNode(title: String(repeating: "many words ", count: 20))]), look = NodeStyle(ThemeLibrary.named("signal"))
         let l = MindLayout(root: long, style: .outline, look: look, beside: 360)

@@ -75,6 +75,7 @@ enum MapFileCheck {
         enum Previous { case heading, bullet, note, blank }
         var fence: String?
         var heading: Topic?
+        var titleLevel: Int?
         var bullets: [Topic] = []            // the bullets the current line sits under
         var previous = Previous.blank
 
@@ -116,6 +117,10 @@ enum MapFileCheck {
             } else if previous == .note, matches(trimmed, #"^(=+|-+)$"#) {
                 add("underlined headings")
             } else if matches(line, #"^ {0,3}#{1,6}(\s|$)"#) {
+                // A map has one center, so a second title would end up under the first.
+                let level = trimmed.prefix { $0 == "#" }.count
+                if let titleLevel { if level <= titleLevel { add("more than one title") } }
+                else { titleLevel = level; if !bullets.isEmpty { add("a list above the title") } }
                 heading?.hasChildren = true
                 heading = Topic(indent: nil)
                 bullets = []

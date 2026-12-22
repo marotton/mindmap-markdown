@@ -76,6 +76,35 @@ final class MapFileTests: XCTestCase {
         }
     }
 
+    func testLineBreaksOfEveryKind() {
+        for (name, mark) in [("vertical tab", "\u{b}"), ("form feed", "\u{c}"), ("return", "\r"), ("next line", "\u{85}"), ("line", "\u{2028}"), ("paragraph", "\u{2029}"), ("both", "\r\n")] {
+            for title in ["first\(mark)second", "first\(mark)- second"] {
+                let saved = MarkdownCodec.serialize(MindNode(title: title, children: [MindNode(title: title, children: [MindNode(title: title)]), MindNode(title: title)]))
+                XCTAssertNil(MapFileCheck.problem(in: saved), name)
+                let wanted = title.replacingOccurrences(of: mark, with: " "), again = MarkdownCodec.parse(saved)
+                XCTAssertEqual([again.title, again.children[0].title, again.children[0].children[0].title], [wanted, wanted, wanted], name)
+            }
+            XCTAssertEqual(OutlineText.topics(from: "a\(mark)b").map(\.title), ["a", "b"], name)
+        }
+    }
+
+    func testWindowsLineEndings() {
+        let text = "---\ntype: mindmap\ntags:\n  - x\naliases: [y]\ncreated: 2026-01-02\n---\n\n# M\n\n## A\n\nline one\nline two\n\n- b\n", crlf = text.replacingOccurrences(of: "\n", with: "\r\n")
+        XCTAssertEqual(FrontMatter.parse(crlf), FrontMatter.parse(text)); XCTAssertEqual(MarkdownCodec.parse(crlf).children[0].note, "line one\nline two")
+        XCTAssertEqual(MarkdownCodec.serialize(MarkdownCodec.parse(crlf), frontMatter: FrontMatter.parse(crlf)), MarkdownCodec.serialize(MarkdownCodec.parse(text), frontMatter: FrontMatter.parse(text)))
+    }
+
+    func testOneTitle() {
+        XCTAssertEqual(check("# A\n\n- x\n\n# B\n\n- y\n"), .unsupported(["more than one title"])); XCTAssertEqual(check("## A\n\n## B\n"), .unsupported(["more than one title"]))
+        XCTAssertEqual(check("- x\n\n# A\n"), .unsupported(["a list above the title"])); XCTAssertNil(check("## A\n\n### B\n\n### C\n")); XCTAssertNil(check("- a\n- b\n"))
+    }
+
+    func testPrivateSpellings() {
+        func isPrivate(_ line: String) -> Bool { FrontMatter.parse("---\ntype: mindmap\n\(line)\n---\n").isPrivate }
+        for line in ["ai: false", "ai: false # keep out", "ai: \"no\"  # x", "\"ai\": false", "'AI' : Off", "ai: false\t# x"] { XCTAssertTrue(isPrivate(line), line) }
+        for line in ["ai: true # not false", "# ai: false", "ai: # false", "aim: false"] { XCTAssertFalse(isPrivate(line), line) }
+    }
+
     func testExamplesOpen() throws {
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")

@@ -81,13 +81,22 @@ import CryptoKit
     private func find(_ input: Input) throws -> URL {
         let all = maps()
         guard let wanted = try input.text("map", required: false) else {
-            guard let front = OpenMaps.front?.file.resolvingSymlinksInPath().standardizedFileURL ?? (all.count == 1 ? all[0] : nil), all.contains(front)
-            else { throw Problem(message: "No map is open. Say which one with \"map\"; list_maps shows them.") }
-            return front
+            if let front = OpenMaps.front?.file.resolvingSymlinksInPath().standardizedFileURL, all.contains(front) {
+                guard !isConcealed(front) else { throw Problem(message: "The map in front is private.") }
+                return front
+            }
+            let some = all.filter { !isConcealed($0) }
+            guard OpenMaps.front == nil, some.count == 1 else { throw Problem(message: "No map is open. Say which one with \"map\"; list_maps shows them.") }
+            return some[0]
         }
-        let low = wanted.lowercased(), withEnding = low.hasSuffix(".md") ? low : low + ".md"
-        if let exact = all.first(where: { name($0).lowercased() == withEnding || $0.path.lowercased() == withEnding }) { return exact }
-        let same = all.filter { $0.lastPathComponent.lowercased() == withEnding }
+        let low = wanted.lowercased(), hasEnding = MapLibrary.endings.contains { low.hasSuffix("." + $0) }
+        let names = hasEnding ? [low] : MapLibrary.endings.map { low + "." + $0 }
+        func isExact(_ file: URL) -> Bool { names.contains(name(file).lowercased()) || names.contains(file.path.lowercased()) }
+        // Private maps are left out first, so an answer can't give away that they're there.
+        let found = all.filter { isExact($0) || names.contains($0.lastPathComponent.lowercased()) }.filter { !isConcealed($0) }
+        let exact = found.filter(isExact)
+        if let first = exact.first(where: { MapLibrary.endings.first == $0.pathExtension.lowercased() }) ?? exact.first { return first }
+        let same = found
         if same.count == 1 { return same[0] }
         if same.count > 1 { throw Problem(message: "Several maps are called that: \(same.map(name).joined(separator: ", ")).") }
         throw Self.missing(wanted)
@@ -107,10 +116,18 @@ import CryptoKit
     }
 
     /// A topic without what's private under it. Only for showing: its places don't match the map's.
-    private func visible(_ n: MindNode) -> MindNode {
+    /// Lines that lead to something private go too, because the words on them can tell what it is.
+    private func visible(_ n: MindNode, in root: MindNode) -> MindNode {
         guard hidesPrivate else { return n }
+        var out = pruned(n)
+        let known = Set(ends(root).keys)
+        out.removeConnections { !known.contains($0.target) }
+        return out
+    }
+
+    private func pruned(_ n: MindNode) -> MindNode {
         var out = n
-        out.children = n.children.filter { !isPrivate($0) }.map(visible)
+        out.children = n.children.filter { !isPrivate($0) }.map(pruned)
         return out
     }
 
@@ -118,12 +135,22 @@ import CryptoKit
 
     /// A private map looks to an AI app as if it weren't there.
     private func load(_ file: URL) throws -> MindNode {
+        let map = try contents(file)
+        if isPrivate(map.root) || (hidesPrivate && map.top.isPrivate) { throw Self.missing(name(file)) }
+        return map.root
+    }
+
+    private func contents(_ file: URL) throws -> (root: MindNode, top: FrontMatter) {
         hidesPrivate = access().hidesPrivate
-        let root: MindNode, top: FrontMatter
-        if let open = document(file)?.map { open.commitPendingEdits?(); root = open.review.draft; top = open.frontMatter }
-        else { let map = try MapStore.read(file); root = map.root; top = map.frontMatter }
-        if isPrivate(root) || (hidesPrivate && top.isPrivate) { throw Self.missing(name(file)) }
-        return root
+        if let open = document(file)?.map { open.commitPendingEdits?(); return (open.review.draft, open.frontMatter) }
+        let map = try MapStore.read(file)
+        return (map.root, map.frontMatter)
+    }
+
+    /// Whether the person keeps a whole map from AI apps. One that can't be read isn't private.
+    private func isConcealed(_ file: URL) -> Bool {
+        guard let map = try? contents(file) else { return false }
+        return isPrivate(map.root) || (hidesPrivate && map.top.isPrivate)
     }
 
     private func frontMatter(_ file: URL) throws -> FrontMatter {
@@ -164,7 +191,7 @@ import CryptoKit
         let shown = n.children.enumerated().filter { !isPrivate($0.element) }
         if !shown.isEmpty {
             if depth > 0 { out["topics"] = shown.map { describe($0.element, path + [$0.offset], depth: depth - 1, ends) } }
-            else { out["topics_below"] = visible(n).descendantCount }
+            else { out["topics_below"] = pruned(n).descendantCount }
         }
         return out
     }
@@ -205,7 +232,7 @@ import CryptoKit
             guard let root = try? load(file) else { continue }
             total += 1
             guard list.count < limit else { continue }
-            let map = visible(root), tasks = map.progress
+            let map = visible(root, in: root), tasks = map.progress
             var item: JSON = ["map": name(file), "title": map.shown, "topics": map.descendantCount, "open": open.contains(file), "changed": Self.day.string(from: date)]
             if tasks.total > 0 { item["tasks_to_do"] = tasks.total - tasks.done }
             if !map.inbox.isEmpty { item["unsorted"] = map.inbox.count }
@@ -220,7 +247,7 @@ import CryptoKit
 
     private func readMap(_ input: Input) throws -> JSON {
         let file = try find(input), root = try load(file), path = try topic(input, "topic", in: root, required: false) ?? []
-        let base: JSON = ["map": name(file), "revision": Self.revision(root)], part = visible(root[path: path])
+        let base: JSON = ["map": name(file), "revision": Self.revision(root)], part = visible(root[path: path], in: root)
         switch try input.choice("format", ["topics", "markdown", "list", "mermaid", "opml"]) ?? "topics" {
         case "markdown":
             let text = path.isEmpty ? MarkdownCodec.serialize(part, frontMatter: try frontMatter(file)) : MarkdownCodec.serialize(part.asMap())
@@ -291,7 +318,7 @@ import CryptoKit
 
     private func image(_ input: Input) throws -> JSON {
         let file = try find(input), root = try load(file), path = try topic(input, "topic", in: root, required: false) ?? []
-        var part = visible(root[path: path])
+        var part = visible(root[path: path], in: root)
         part.collapsed = false          // and the brain dump stays, because read_map has it too
         part.fold(toLevel: try input.number("levels", 1...100))
         let style = try input.choice("view", Self.viewNames.map(\.key)).flatMap { v in Self.viewNames.first { $0.key == v }?.value }
@@ -601,6 +628,10 @@ import CryptoKit
 
     // MARK: What the person decided
 
+    func fileMoved(from old: URL, to new: URL) {
+        if let log = logs.removeValue(forKey: old.standardizedFileURL) { logs[new.resolvingSymlinksInPath().standardizedFileURL] = log }
+    }
+
     private func decisions(_ input: Input, _ client: String) async throws -> JSON {
         let file = try find(input)
         _ = try load(file)
@@ -609,10 +640,12 @@ import CryptoKit
         while isWaiting(), Date() < end { try await Task.sleep(for: .milliseconds(200)) }
         guard tools(for: file) else { throw Self.missing(name(file)) }
         let root = try load(file), open = document(file)?.map
-        let own = (logs[file]?.entries ?? []).filter { $0.client == client }
+        // The map's own list is the one to trust: its file may have another name by now.
+        let log = open.flatMap { $0.log.entries.isEmpty ? nil : $0.log } ?? logs[file]
+        let own = (log?.entries ?? []).filter { $0.client == client }
         let list = own.suffix(100).map { entry -> JSON in
             // Closing a map throws away what was waiting.
-            let isLost = entry.outcome == .waiting && open?.log !== logs[file]
+            let isLost = entry.outcome == .waiting && open?.log !== log
             var out: JSON = ["change": entry.summary, "decision": isLost ? "map_closed_first" : entry.outcome.rawValue]
             if !entry.reason.isEmpty { out["reason"] = entry.reason }
             if entry.outcome != .discarded, !isLost, let path = root.indexPath(of: entry.topic), !isHidden(path, in: root) { out["topic"] = Self.id(path) }
@@ -646,7 +679,7 @@ import CryptoKit
     func resource(_ uri: String) -> String? {
         guard access().allows(.read), let file = maps().first(where: { Self.uri(name($0)) == uri }), let root = try? load(file), let top = try? frontMatter(file)
         else { return nil }
-        return MarkdownCodec.serialize(visible(root), frontMatter: top)
+        return MarkdownCodec.serialize(visible(root, in: root), frontMatter: top)
     }
 
     static func uri(_ name: String) -> String {

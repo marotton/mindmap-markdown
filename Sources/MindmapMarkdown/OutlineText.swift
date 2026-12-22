@@ -19,7 +19,7 @@ enum OutlineText {
 
     static func topics(from text: String) -> [MindNode] {
         let clean = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{a0}", with: " ").replacingOccurrences(of: "\0", with: "")
+            .components(separatedBy: .newlines).joined(separator: "\n").replacingOccurrences(of: "\u{a0}", with: " ").replacingOccurrences(of: "\0", with: "")
         if let chart = MermaidMap.read(clean) { return chart }
         var lines = clean.components(separatedBy: "\n").map { $0.replacingOccurrences(of: "\t", with: "    ") }
         if lines.first?.trimmingCharacters(in: .whitespaces) == "---",
