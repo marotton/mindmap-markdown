@@ -23,6 +23,9 @@ final class MindMapDocument: ReferenceFileDocument {
         guard let data = configuration.file.regularFileContents,
               let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
         else { throw CocoaError(.fileReadCorruptFile) }
+        if let problem = MapFileCheck.problem(in: text) {
+            throw MapFileCheck.error(for: problem, fileName: configuration.file.filename ?? "This file")
+        }
         let name = configuration.file.filename.map { ($0 as NSString).deletingPathExtension } ?? "Central Idea"
         root = MarkdownCodec.parse(text, fallbackTitle: name)
         let fileCreated = configuration.file.fileAttributes[FileAttributeKey.creationDate.rawValue] as? Date
