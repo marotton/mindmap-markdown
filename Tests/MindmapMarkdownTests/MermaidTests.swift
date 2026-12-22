@@ -1,0 +1,73 @@
+import WebKit
+import XCTest
+@testable import MindmapMarkdown
+
+@MainActor final class MermaidTests: XCTestCase {
+    func testFindsChartsInANote() {
+        let note = """
+        ```mermaid
+        graph TD
+          A --> B
+        ```
+        # One
+        ```js
+        # not a heading
+        ```
+        ## Two ##
+        - item
+          ~~~~ Mermaid {title}
+          flowchart LR
+            C --> D
+          ```
+          ~~~~
+        > ```mermaid
+        > sequenceDiagram
+        >   A->>B: hi
+        > ```
+        ```mermaid
+        never closed
+        """
+        let charts = MermaidChart.find(in: note, fileExtension: "md")
+        XCTAssertEqual(charts.map(\.heading), ["", "Two ##", "Two ##"])
+        XCTAssertEqual(charts.map(\.line), [1, 11, 16])
+        XCTAssertEqual(charts[0].source, "graph TD\n  A --> B")
+        XCTAssertEqual(charts[1].source, "flowchart LR\n  C --> D\n```")
+        XCTAssertEqual(charts[2].source, "sequenceDiagram\n  A->>B: hi")
+        XCTAssertEqual(MermaidChart.find(in: "graph TD\nA-->B", fileExtension: "MMD").count, 1)
+        XCTAssertEqual(MermaidChart.find(in: " \n", fileExtension: "mmd").count, 0)
+        XCTAssertEqual(MermaidChart.find(in: "no charts", fileExtension: "md").count, 0)
+    }
+
+    private func ready(_ sources: [String]) async throws -> MermaidViewer {
+        let viewer = MermaidViewer(sources.map { MermaidChart(heading: "H", line: 1, source: $0) })
+        for _ in 0..<200 where !viewer.isReady { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(viewer.isReady)
+        return viewer
+    }
+
+    private func ask(_ viewer: MermaidViewer, _ js: String) async throws -> Int {
+        try await viewer.webView.callAsyncJavaScript("return " + js, contentWorld: .defaultClient) as? Int ?? -1
+    }
+
+    func testDrawsChartsAndExplainsBrokenOnes() async throws {
+        let viewer = try await ready(["flowchart TD\nA[Start] --> B{OK?}", "sequenceDiagram\nA->>B: hi", "flowchart TD\nA -->"])
+        let svgs = try await ask(viewer, "document.querySelectorAll('section > div > svg').length")
+        XCTAssertEqual(svgs, 2)
+        let errors = try await ask(viewer, "document.querySelectorAll('section > pre').length")
+        XCTAssertEqual(errors, 1)
+        let drawn = try await viewer.draw()
+        XCTAssertEqual(drawn, 2)
+    }
+
+    func testChartsCannotRunScriptsOrLoadAnything() async throws {
+        let viewer = try await ready([
+            "flowchart TD\nA[\"<img src=x onerror='document.title=1'><script>document.title=2</script>\"] --> B\nclick A \"https://example.com\"",
+        ])
+        let scripts = try await ask(viewer, "document.querySelectorAll('script, iframe, [onerror], [onclick]').length")
+        XCTAssertEqual(scripts, 0)
+        let title = try await viewer.webView.callAsyncJavaScript("return document.title", contentWorld: .page) as? String
+        XCTAssertEqual(title ?? "", "")
+        let loads = try await ask(viewer, "performance.getEntriesByType('resource').length")
+        XCTAssertEqual(loads, 0)
+    }
+}
