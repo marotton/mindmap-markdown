@@ -72,6 +72,8 @@ import SwiftUI
 
     static var claudeCommand: String { "claude mcp add --scope user mindmap -- '\(helper.replacingOccurrences(of: "'", with: "'\\''"))'" }
 
+    static var codexCommand: String { "codex mcp add mindmap -- '\(helper.replacingOccurrences(of: "'", with: "'\\''"))'" }
+
     static var settingsJSON: String {
         let json: JSON = ["mcpServers": ["mindmap": ["command": helper]]]
         let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -233,6 +235,9 @@ final class SocketListener: @unchecked Sendable {
     private var panel: NSPanel?
     /// Off in tests.
     var showsWindow = true
+    /// How long a question waits. Codex stops waiting for an answer after 60 seconds, and a yes
+    /// that comes later than that would make a change nobody expects anymore.
+    static let patience: TimeInterval = 50
 
     func ask(_ question: AITools.Question) async -> Bool {
         let box = AnswerBox()
@@ -242,7 +247,7 @@ final class SocketListener: @unchecked Sendable {
                 box.start(done) { [weak self] in self?.waiting.removeAll { $0.id == item.id }; self?.refresh() }
                 waiting.append(item)
                 refresh()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 120) { MainActor.assumeIsolated { box.finish(false) } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + ApprovalPanel.patience) { MainActor.assumeIsolated { box.finish(false) } }
             }
         } onCancel: { Task { @MainActor in box.finish(false) } }
     }
@@ -333,6 +338,8 @@ struct AISettingsView: View {
     @AppStorage(AIAccess.showChangesKey) private var showsChanges = true
     @AppStorage(AIAccess.Ability.show.key) private var canShow = true
     @AppStorage(AIAccess.reviewKey) private var reviews = true
+    @AppStorage(AIAccess.privateKey) private var hidesPrivate = true
+    @AppStorage(AIAccess.notesKey) private var notes = ""
     @ObservedObject private var server = AIServer.shared
 
     var body: some View {
@@ -374,18 +381,67 @@ struct AISettingsView: View {
             }
             .disabled(!isEnabled)
             Section {
-                HStack {
-                    Button("Copy Command for Claude Code") { copy(AIServer.claudeCommand) }
-                    Button("Copy Settings for Other Apps") { copy(AIServer.settingsJSON) }
+                Toggle("Keep private topics from AI apps", isOn: $hidesPrivate)
+            } footer: {
+                Text("Tag a topic #private to hide it and everything under it. To hide a whole map, tag its center, or add “ai: false” to the lines at the top of the file.")
+            }
+            .disabled(!isEnabled)
+            Section {
+                TextField("Instructions", text: $notes, prompt: Text("For example: keep titles under five words"), axis: .vertical)
+                    .labelsHidden().lineLimit(3...8)
+            } header: {
+                Text("Instructions for AI apps")
+            } footer: {
+                Text("Sent to every AI app when it connects.")
+            }
+            .disabled(!isEnabled)
+            Section {
+                LabeledContent("Claude Desktop") { Button("Connect", action: connectClaude) }
+                LabeledContent("Claude Code") {
+                    HStack {
+                        Button("Copy Command") { copy(AIServer.claudeCommand) }
+                        Button("Install Skill", action: installSkill)
+                    }
                 }
+                LabeledContent("Codex") { Button("Copy Command") { copy(AIServer.codexCommand) } }
+                LabeledContent("Other apps") { Button("Copy Settings") { copy(AIServer.settingsJSON) } }
             } header: {
                 Text("Connect an AI app")
             } footer: {
-                Text("Works with any app that supports MCP. Paste the command in Terminal, or the settings in the app’s MCP settings file.")
+                Text("Paste a command in Terminal, or the settings in the app’s MCP settings file. The skill teaches Claude Code what makes a good map.")
             }
         }
         .formStyle(.grouped)
         .onChange(of: isEnabled) { _, _ in server.update() }
+    }
+
+    private func connectClaude() {
+        do {
+            try AISetup.connectClaudeDesktop(helper: AIServer.helper)
+            say("Claude Desktop is connected.", "Quit Claude and open it again to start using your maps.")
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    private func installSkill() {
+        do {
+            if try !AISetup.installSkill() {
+                let alert = NSAlert()
+                alert.messageText = "Replace the skill that’s there?"
+                alert.informativeText = "It’s different from the one in this version of the app. If you changed it, your changes will be lost."
+                alert.addButton(withTitle: "Replace")
+                alert.addButton(withTitle: "Cancel")
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                _ = try AISetup.installSkill(replacing: true)
+            }
+            say("The skill is installed.", "Claude Code uses it in new sessions when you ask for a mind map.")
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    private func say(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.runModal()
     }
 
     private func copy(_ text: String) {

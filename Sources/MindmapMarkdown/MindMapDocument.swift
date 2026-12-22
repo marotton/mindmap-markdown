@@ -12,9 +12,13 @@ final class MindMapDocument: ReferenceFileDocument {
     static var readableContentTypes: [UTType] { [.markdownText, .plainText] }
     static var writableContentTypes: [UTType] { [.markdownText] }
 
-    @Published private(set) var root: MindNode { didSet { review.update(root) } }
+    @Published private(set) var root: MindNode { didSet { review.update(root); note() } }
     /// Changes AI apps suggested. They're never saved until the person keeps them.
     @Published private(set) var review: Review
+    /// What became of each suggestion.
+    let log = ReviewLog()
+    /// Told when AI changes become part of the map: which AI app, and how many.
+    var onKept: ((String, Int) -> Void)?
     /// The YAML block at the top of the file. Not part of undo: only `created` and any keys
     /// the user added by hand live here, and the app never edits those.
     private(set) var frontMatter: FrontMatter
@@ -65,26 +69,52 @@ final class MindMapDocument: ReferenceFileDocument {
 
     // MARK: Suggestions from AI apps
 
-    func suggest(_ edits: [MapEdit], client: String) {
-        for edit in edits { review.add(edit, client: client, to: root) }
+    func suggest(_ edits: [MapEdit], client: String, reason: String = "") {
+        let group = UUID()
+        for edit in edits { review.add(edit, client: client, group: group, reason: reason, to: root) }
+        note(replaced: true)
+    }
+
+    private func note(replaced: Bool = false) {
+        guard !review.suggestions.isEmpty || !log.entries.isEmpty else { return }
+        let map = review.display, old = root
+        log.update(review.suggestions, replaced: replaced) { $0.edit.summary(in: map, old: old) }
+    }
+
+    /// An AI app takes back what it suggested. Returns how many changes that were.
+    func withdraw(_ client: String) -> Int {
+        let own = review.suggestions.filter { $0.client == client }
+        own.forEach { review.discard($0.id) }
+        review.update(root)
+        log.forget(Set(own.map(\.id)))
+        note()              // what another AI app built on them can't be made anymore
+        return own.count
     }
 
     /// Makes suggested changes part of the map, as one step that can be undone.
     func keep(_ ids: [UUID], undo: UndoManager?) {
         var edits: [MapEdit] = [], next = root
+        let before = review.suggestions
         for id in ids {
             let some = review.take(id, from: next)
             edits += some
             some.forEach { _ = $0.apply(to: &next) }
         }
         guard !edits.isEmpty else { return }
+        let left = Set(review.suggestions.map(\.id)), kept = before.filter { !left.contains($0.id) }
+        log.decide(Set(kept.map(\.id)), .kept)
+        for (client, some) in Dictionary(grouping: kept, by: \.client) { onKept?(client, some.count) }
         apply(edits.count == 1 ? "Keep Suggestion" : "Keep Suggestions", undo: undo) { map in edits.forEach { _ = $0.apply(to: &map) } }
         review.update(root)
     }
 
-    func discard(_ id: UUID?) {
-        review.discard(id)
+    func discard(_ id: UUID?, reason: String = "") { discard(id.map { [$0] } ?? review.suggestions.map(\.id), reason: reason) }
+
+    func discard(_ ids: [UUID], reason: String = "") {
+        log.decide(Set(ids), .discarded, reason: reason)
+        ids.forEach { review.discard($0) }
         review.update(root)
+        note()              // what built on them can't be made anymore
     }
 
     /// Call before the person changes topics. Working on a suggested topic keeps it.

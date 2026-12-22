@@ -27,6 +27,7 @@ codesign --force --sign - "$BUNDLE/Contents/MacOS/mindmap-mcp"
 cp build/AppIcon.icns "$BUNDLE/Contents/Resources/AppIcon.icns"
 cp -R Sources/MindmapMarkdown/Themes "$BUNDLE/Contents/Resources/Themes"
 cp -R Sources/MindmapMarkdown/Mermaid "$BUNDLE/Contents/Resources/Mermaid"
+cp -R Sources/MindmapMarkdown/Skill "$BUNDLE/Contents/Resources/Skill"
 
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

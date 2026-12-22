@@ -14,6 +14,14 @@ struct FrontMatter: Equatable {
     var created: String
     var extraLines: [String] = []
 
+    /// `ai: false` or `ai: no` keeps AI apps away from the whole map.
+    var isPrivate: Bool {
+        extraLines.contains { line in
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            return parts.count == 2 && parts[0] == "ai" && ["false", "no", "off"].contains(parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"'")))
+        }
+    }
+
     static let managedKeys: Set<String> = ["created", "modified", "type"]
 
     init(created: Date = Date()) { self.created = FrontMatter.day(created) }

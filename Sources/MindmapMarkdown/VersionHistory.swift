@@ -71,13 +71,15 @@ struct HistoryView: View {
     let current: MindNode
     let theme: Theme
     let style: LayoutStyle
+    /// What AI apps changed in a version, if anything.
+    let aiChanges: (MapVersion) -> String?
     let restore: (MindNode) -> Void
     let close: () -> Void
 
-    init(versions: [MapVersion], name: String, current: MindNode, theme: Theme, style: LayoutStyle,
+    init(versions: [MapVersion], name: String, current: MindNode, theme: Theme, style: LayoutStyle, aiChanges: @escaping (MapVersion) -> String? = { _ in nil },
          restore: @escaping (MindNode) -> Void, close: @escaping () -> Void) {
         _state = StateObject(wrappedValue: HistoryState(versions: versions, name: name))
-        self.current = current; self.theme = theme; self.style = style; self.restore = restore; self.close = close
+        self.current = current; self.theme = theme; self.style = style; self.aiChanges = aiChanges; self.restore = restore; self.close = close
     }
 
     var body: some View {
@@ -93,7 +95,11 @@ struct HistoryView: View {
                     List(state.versions, selection: Binding(get: { state.selected }, set: { id in
                         state.select(state.versions.first { $0.id == id })
                     })) { version in
-                        Text(version.date.formatted(date: .abbreviated, time: .shortened)).padding(.vertical, 3)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(version.date.formatted(date: .abbreviated, time: .shortened))
+                            if let changes = aiChanges(version) { Text(changes).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                        .padding(.vertical, 3)
                     }
                     .frame(width: 220)
                     Divider()
