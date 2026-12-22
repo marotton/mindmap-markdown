@@ -22,6 +22,7 @@ Free, open source and offline. macOS 14 Sonoma or later.
 
 - **Maps are plain Markdown.** Open them in Obsidian, a text editor or anywhere else.
 - **Dump first, arrange later.** Type thoughts in any order, then file each one with a click.
+- **Capture from anywhere.** A shortcut adds a thought to your map without leaving the app you're in.
 - **Four views.** Two-sided, right, top-down and outline.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
@@ -95,6 +96,7 @@ same name, so installing one replaces the other.
 |---|---|
 | Show or hide the panel | **⌘B** |
 | Add a thought | **⇧⌘D** |
+| Add a thought from any app | **⌃⌥⌘Space** |
 | Go back to the map from the panel's text box | **Esc** |
 | Move the selected topic back to the panel | **⇧⌘I** |
 
@@ -124,6 +126,7 @@ same name, so installing one replaces the other.
 |---|---|
 | New map, open, save | **⌘N**, **⌘O**, **⌘S** |
 | Import OPML or FreeMind | **⇧⌘O** |
+| Print | **⌘P** |
 | View the Mermaid charts in a note | **⇧⌘M** |
 | Settings | **⌘,** |
 
@@ -172,6 +175,10 @@ A theme is one JSON file, so you can add your own without writing code. Put it i
 by itself when a map has some waiting. A main branch named "Inbox" that has topics under it shows
 in the panel, not on the map.
 
+**Capture from anywhere.** Press **⌃⌥⌘Space** in any app, type a thought and press **Return**. It goes
+to the brain dump of one map, which you choose the first time. The app has to be running, but it
+doesn't come to the front. Change the shortcut or the map in Settings.
+
 **Views.** Every view shows the same map, so you can switch at any time. This is top-down:
 
 <img src="docs/images/view-top-down.webp" alt="The same map in the top-down view, with each branch as a column of topics" width="760">
@@ -205,7 +212,11 @@ Colors, icons and pictures aren't brought over.
 
 **Export.** Use the share button. OPML opens in most outliners and mind map apps.
 
-**Earlier versions.** The Mac keeps earlier versions of your maps. Use **File ▸ Revert To**.
+**Print.** **⌘P** prints the map as you see it, on one page, in light colors.
+
+**Version history.** **Map ▸ Version History…** shows the versions your Mac has kept, with a preview
+and what has changed since. Restoring one brings back its topics and notes, keeps the lines at the
+top of the file as they are now, and can be undone. Versions stay on the Mac that made them.
 
 ## The file format
 
@@ -305,10 +316,12 @@ swift test               # run the tests (needs Xcode)
 | `NotePanel.swift`, `NoteText.swift` | The note panel, and how notes are saved |
 | `EditorField.swift`, `CommandField.swift` | Text fields that hand special keys to the app |
 | `Preferences.swift` | The Settings window |
-| `Exporter.swift` | PNG, PDF and OPML |
+| `Exporter.swift` | PNG, PDF, OPML and printing |
 | `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
 | `MapLibrary.swift` | Finds and searches the other maps |
 | `MapImporter.swift` | Reads OPML and FreeMind |
+| `Capture.swift` | Adding a thought from any app |
+| `VersionHistory.swift` | Browsing and restoring earlier versions |
 | `MermaidCharts.swift`, `MermaidViewer.swift` | Finds charts in a note and draws them |
 | `Mermaid/` | Mermaid 13.0.0, unmodified from npm, with its license |
 | `FileNameSync.swift` | Keeps the file name equal to the center of the map |

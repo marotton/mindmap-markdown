@@ -46,7 +46,7 @@ struct ContentView: View {
     private func editor(topBar: CGFloat) -> some View {
         HStack(spacing: 0) {
             if ui.showInbox {
-                InboxPanel(items: root.inbox, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
+                InboxPanel(items: root.inbox, found: ui.foundThought, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
@@ -55,7 +55,7 @@ struct ContentView: View {
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
-        .focusedSceneValue(\.mapCommands, MapCommands(list: commands, openPalette: openPalette))
+        .focusedSceneValue(\.mapCommands, MapCommands(list: commands, print: printMap, openPalette: openPalette))
         .toolbar { toolbar }
         .inspector(isPresented: Binding(get: { ui.side != nil }, set: { if !$0 { closeSide() } })) {
             Group {
@@ -68,7 +68,15 @@ struct ContentView: View {
             }
             .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
         }
-        .onChange(of: ui.selection) { _, _ in loadNote() }
+        .sheet(isPresented: Binding(get: { ui.versions != nil }, set: { if !$0 { ui.versions = nil } })) {
+            HistoryView(versions: ui.versions ?? [], name: root.title, current: root, theme: theme, style: style,
+                        restore: { map in
+                            ui.versions = nil
+                            document.replace(with: map, actionName: "Restore Version", undo: undoManager)
+                            ui.selection = map.id
+                        }, close: { ui.versions = nil })
+        }
+        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil }
         // An undo or any other change to the note replaces the draft. Storing the draft itself
         // must not, or the line break just typed would disappear.
         .onChange(of: ui.selection.flatMap { root.find($0)?.note }) { _, note in
@@ -81,6 +89,7 @@ struct ContentView: View {
             if let window {
                 ui.chrome.enabled = autoHideToolbar
                 ui.chrome.attach(to: window)
+                OpenMaps.register(document, window)
             }
             let isNew = NSDocumentController.shared.document(for: window ?? NSWindow())?.fileURL == nil
             if nameFileAfterRoot, isNew {
@@ -480,7 +489,10 @@ struct ContentView: View {
             guard node.children.indices.contains(i) else { return }
             node = node.children[i]
         }
-        if root.arranged.find(node.id) != nil { reveal(node.id) } else { ui.showInbox = true }
+        if root.arranged.find(node.id) != nil { reveal(node.id); return }
+        ui.showInbox = true
+        // The panel lists whole thoughts, so a match inside one points to the thought it's in.
+        ui.foundThought = root.inbox.first { $0.find(node.id) != nil }?.id
     }
 
     /// The visible topic right after this one, in the same list.
@@ -529,8 +541,8 @@ struct ContentView: View {
             MapCommand(title: ui.focusMode ? "Turn Off Focus" : "Focus on Selected Branch", group: .view,
                        key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
         ]
-        for (i, link) in (node?.links ?? []).enumerated() where !list.contains(where: { $0.title == "Open “\(link.shown)”" }) {
-            list.append(MapCommand(title: "Open “\(link.shown)”", group: .link,
+        for (i, (name, link)) in MapLink.names(node?.links ?? []).enumerated() {
+            list.append(MapCommand(title: "Open “\(name)”", group: .link,
                                    key: i == 0 ? key("l", [.command, .option]) : nil) { follow(link) })
         }
         for (i, s) in LayoutStyle.allCases.enumerated() {
@@ -549,6 +561,11 @@ struct ContentView: View {
         for t in ThemeLibrary.all where t.id != themeID {
             list.append(MapCommand(title: "Theme: \(t.name)", group: .filter) { themeID = t.id })
         }
+        list.append(MapCommand(title: "Version History…", group: .history, enabled: fileURL != nil) {
+            commitNote()
+            if let file = fileURL { ui.versions = MapVersion.all(of: file) }
+        })
+        list.append(MapCommand(title: "Print…", group: .print, key: key("p"), run: printMap))
         for f in Exporter.Format.allCases {
             list.append(MapCommand(title: "Export as \(f.label)…", group: .export) { export(f) })
         }
@@ -701,6 +718,18 @@ struct ContentView: View {
         ui.zoom = clampZoom(min((ui.viewport.width - 20) / size.width, (ui.viewport.height - 20) / size.height, 1.5))
     }
 
+    private func printMap() {
+        commitNote()
+        guard let page = Exporter.printout(root.arranged, style: style, themeID: themeID),
+              let job = Exporter.printOperation(page) else {
+            NSLog("Mindmap Markdown: couldn't prepare the map for printing")
+            NSSound.beep()
+            return
+        }
+        job.jobTitle = root.shown
+        if let window = ui.window { job.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil) } else { job.run() }
+    }
+
     private func export(_ format: Exporter.Format) {
         guard let data = Exporter.data(format, document: root, layout: currentLayout(), theme: theme) else {
             NSLog("Mindmap Markdown: couldn't export as \(format.rawValue)")
@@ -847,6 +876,8 @@ final class EditorUIState: ObservableObject {
     enum Side { case note, source }
     @Published var side: Side?
     @Published var noteDraft = ""
+    /// Earlier versions, while the history window is open.
+    @Published var versions: [MapVersion]?
     @Published var noteFocus = 0
     var noteTopic: UUID?
     /// Runs while typed text is waiting to be stored.
@@ -856,6 +887,8 @@ final class EditorUIState: ObservableObject {
     @Published var showInbox = false
     @Published var inboxFocus = 0
     @Published var thought = ""
+    /// A thought that search led to, marked in the panel.
+    @Published var foundThought: UUID?
     @Published var focusMode = false
     @Published var tag: String?
     @Published var showPalette = false

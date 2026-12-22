@@ -29,6 +29,12 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(MindNode(title: "[ ] ask [[Garage|dad]] #call").shown, "ask dad #call")
     }
 
+    func testLinksWithTheSameWordsAreToldApart() {
+        let names = MapLink.names(MapLink.find(in: "[[Map A|Plan]] [[Map B|Plan]] [[C]] [[c]]"))
+        XCTAssertEqual(names.map(\.name), ["Map A", "Map B", "C"])
+        XCTAssertEqual(names.map(\.link.target), ["Map A", "Map B", "C"])
+    }
+
     func testLinksPreferTheSameFolder() throws {
         let here = try file("maps/now.md", "# Now"), near = try file("maps/Plan.md", "# P"), far = try file("Plan.md", "# P")
         let deep = try file("a/b/Only One.md", "# O"), files = MapLibrary.markdownFiles(in: folder)

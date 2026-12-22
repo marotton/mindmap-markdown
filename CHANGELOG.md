@@ -40,6 +40,10 @@ Based on the original version 1.0.4.
 - **Search in all your maps.** ⌘K also finds topics and notes in the other maps in the same vault
   or folder.
 - **Import** from OPML and FreeMind (⇧⌘O).
+- **Capture from anywhere** (⌃⌥⌘Space). Adds a thought to the brain dump of a map you choose, without
+  leaving the app you're in. The shortcut can be changed or turned off in Settings.
+- **Print** (⌘P), on one page.
+- **Version history**, with previews. Restoring a version can be undone.
 - **PDF and OPML export**, next to PNG. OPML includes the inbox.
 - **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
   existing window options. The protections are on unless you turn them off.

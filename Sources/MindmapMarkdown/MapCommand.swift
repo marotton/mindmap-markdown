@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing you can do to a map. The menu bar, the keyboard and the command palette all
 /// read the same list, so a command can't be in one and missing from another.
 struct MapCommand: Identifiable {
-    enum Group: Int, CaseIterable { case edit, branch, link, view, fold, filter, export }
+    enum Group: Int, CaseIterable { case edit, branch, link, view, fold, filter, history, export, print }
 
     let title: String
     let group: Group
@@ -36,6 +36,7 @@ struct MapCommand: Identifiable {
 /// What the menu bar needs from the front window.
 struct MapCommands {
     let list: [MapCommand]
+    let print: () -> Void
     let openPalette: () -> Void
 }
 
@@ -57,10 +58,16 @@ struct MapMenu: Commands {
             Button("View Mermaid Charts…") { MermaidViewer.chooseFile() }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
         }
+        CommandGroup(before: .newItem) {
+            Button("Capture a Thought…") { CapturePanel.shared.toggle() }
+        }
+        CommandGroup(replacing: .printItem) {
+            Button("Print…") { commands?.print() }.keyboardShortcut("p").disabled(commands == nil)
+        }
         CommandMenu("Map") {
             Button("Commands…") { commands?.openPalette() }
                 .keyboardShortcut("k").disabled(commands == nil)
-            ForEach(MapCommand.Group.allCases.filter { $0 != .filter }, id: \.self) { group in
+            ForEach(MapCommand.Group.allCases.filter { $0 != .filter && $0 != .print }, id: \.self) { group in
                 Divider()
                 ForEach(commands?.list.filter { $0.group == group } ?? []) { c in
                     Button(c.title, action: c.run).keyboardShortcut(c.key).disabled(!c.enabled)

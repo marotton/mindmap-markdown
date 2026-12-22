@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 import UniformTypeIdentifiers
 
 /// Writes a map in other formats.
@@ -46,8 +47,32 @@ enum Exporter {
             renderer.scale = 2
             return renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
         }
+        return pdf(renderer, box: CGRect(origin: .zero, size: layout.size))
+    }
+
+    /// A map for paper: light colors, no background and a narrow margin.
+    @MainActor static func printout(_ root: MindNode, style: LayoutStyle, themeID: String) -> PDFDocument? {
+        let chosen = ThemeLibrary.named(themeID)
+        // Light text would vanish on white paper, so themes that are always dark use the default.
+        let theme = Theme(chosen.light == nil ? ThemeLibrary.named(ThemeLibrary.defaultID) : chosen, dark: false)
+        let layout = MindLayout(root: root, style: style, look: theme.look)
+        let renderer = ImageRenderer(content: MapCanvas(layout: layout, theme: theme).environment(\.colorScheme, .light))
+        let trim = MindLayout.padding - 24
+        return pdf(renderer, box: CGRect(origin: .zero, size: layout.size).insetBy(dx: trim, dy: trim)).flatMap(PDFDocument.init)
+    }
+
+    @MainActor static func printOperation(_ page: PDFDocument) -> NSPrintOperation? {
+        let size = page.page(at: 0)?.bounds(for: .mediaBox).size ?? .zero
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.orientation = size.width > size.height ? .landscape : .portrait
+        info.isHorizontallyCentered = true
+        info.isVerticallyCentered = true
+        return page.printOperation(for: info, scalingMode: .pageScaleDownToFit, autoRotate: false)
+    }
+
+    @MainActor private static func pdf(_ renderer: ImageRenderer<some View>, box page: CGRect) -> Data? {
         let data = NSMutableData()
-        var box = CGRect(origin: .zero, size: layout.size)
+        var box = page
         guard let consumer = CGDataConsumer(data: data), let pdf = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
         renderer.render { _, draw in
             pdf.beginPDFPage(nil)
