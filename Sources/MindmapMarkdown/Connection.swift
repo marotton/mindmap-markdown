@@ -23,9 +23,10 @@ struct TitleParts {
     var connections: [Connection] = []
     var blockID: String?
 
-    // Four characters or more, so "x ^2" stays text.
+    // Four characters or more, so "x ^2" stays text. There must be words in front, so a topic
+    // that's only a link doesn't look empty.
     private static let ending = try! NSRegularExpression(
-        pattern: #"(?:^|(?<=\S))((?:\s*\[\[#\^[A-Za-z0-9-]{4,}(?:\|[^\[\]|\n]*)?\]\])*)(\s+\^([A-Za-z0-9-]{4,}))?$"#)
+        pattern: #"(?<=\S)((?:\s*\[\[#\^[A-Za-z0-9-]{4,}(?:\|[^\[\]|\n]*)?\]\])*)(\s+\^([A-Za-z0-9-]{4,}))?$"#)
     private static let link = try! NSRegularExpression(pattern: #"\[\[#\^([A-Za-z0-9-]{4,})(?:\|([^\[\]|\n]*))?\]\]"#)
 
     init(_ title: String) {
@@ -46,9 +47,11 @@ struct TitleParts {
         words = String(words[..<end.lowerBound])
     }
 
+    /// Without words there's nothing for a line or ID to belong to, so they're left out.
     var title: String {
-        (done.map { $0 ? "[x] " : "[ ] " } ?? "")
-            + ([words] + connections.map(\.text) + (blockID.map { ["^" + $0] } ?? [])).filter { !$0.isEmpty }.joined(separator: " ")
+        if words.isEmpty { return done.map { $0 ? "[x] " : "[ ] " } ?? "" }
+        return (done.map { $0 ? "[x] " : "[ ] " } ?? "")
+            + ([words] + connections.map(\.text) + (blockID.map { ["^" + $0] } ?? [])).joined(separator: " ")
     }
 }
 
@@ -65,10 +68,11 @@ extension MindNode {
     }
 
     /// Draws a line between two topics, or renames the one that's there. Returns false when it
-    /// can't: the same topic, or one that isn't in the map.
+    /// can't: the same topic, one without words, or one that isn't in the map.
     @discardableResult
     mutating func connect(_ from: UUID, to: UUID, label: String = "") -> Bool {
-        guard from != to, let a = indexPath(of: from), let b = indexPath(of: to) else { return false }
+        guard from != to, let a = indexPath(of: from), let b = indexPath(of: to),
+              !self[path: a].label.isEmpty, !self[path: b].label.isEmpty else { return false }
         let known = blockIDs
         var end = TitleParts(self[path: b].title)
         // A copied topic can carry an ID that already belongs to another one.

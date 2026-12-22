@@ -10,7 +10,7 @@ import XCTest
         XCTAssertEqual(p.done, true); XCTAssertEqual(p.words, "Buy paint #buy"); XCTAssertEqual(p.blockID, "cccc3")
         XCTAssertEqual(p.connections, [Connection(target: "aaaa1"), Connection(target: "bbbb2", label: "needs it")])
         XCTAssertEqual(p.title, "[x] Buy paint #buy [[#^aaaa1]] [[#^bbbb2|needs it]] ^cccc3")
-        for plain in ["x ^2", "a^bcde", "2 ^ 3", "^abcd", "[[#^abc]]", "[[#^aaaa1]] then words", "a ^aaaa1 b", "", "[ ] ", "C# ^"] {
+        for plain in ["x ^2", "a^bcde", "2 ^ 3", "^abcd", "[[#^abc]]", "[[#^aaaa1]]", "[ ] [[#^aaaa1|x]]", "[[#^aaaa1]] then words", "a ^aaaa1 b", "", "[ ] ", "C# ^"] {
             let q = TitleParts(plain)
             XCTAssertNil(q.blockID, plain); XCTAssertEqual(q.connections, [], plain); XCTAssertEqual(q.title, plain, plain)
         }

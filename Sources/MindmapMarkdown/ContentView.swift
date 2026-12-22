@@ -600,7 +600,7 @@ struct ContentView: View {
                 if let id = ui.selection { document.apply("Merge Topics", undo: undoManager) { $0.mergeWithNext(id) } }
             },
             MapCommand(title: "Move Branch to New Map…", group: .branch, enabled: topic != nil && fileURL != nil, run: moveToNewMap),
-            MapCommand(title: "Connect to Another Topic", group: .connect, key: key("c", [.command, .option]), enabled: node != nil) {
+            MapCommand(title: "Connect to Another Topic", group: .connect, key: key("c", [.command, .option]), enabled: node?.label.isEmpty == false) {
                 ui.connectFrom = ui.selection
                 canvasFocused = true
             },
