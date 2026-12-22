@@ -110,7 +110,7 @@ struct MindNode: Identifiable, Equatable {
         guard let p = indexPath(of: target), let last = p.last else { return }
         let parent = Array(p.dropLast())
         guard self[path: parent].children.indices.contains(last + 1) else { return }
-        let next = self[path: parent].children.remove(at: last + 1)
+        var next = self[path: parent].children.remove(at: last + 1)
         var node = self[path: p]
         let states = [node.isDone, next.isDone].compactMap { $0 }
         var parts = TitleParts(node.title), other = TitleParts(next.title)
@@ -119,6 +119,7 @@ struct MindNode: Identifiable, Equatable {
             redirectConnections(from: id, to: kept)
             node = self[path: p]
             node.redirectConnections(from: id, to: kept)
+            for i in next.children.indices { next.children[i].redirectConnections(from: id, to: kept) }
             parts = TitleParts(node.title)
         }
         parts.words = [parts.words, other.words].filter { !$0.isEmpty }.joined(separator: " ")

@@ -51,9 +51,10 @@ import XCTest
     }
 
     func testMergingTwoTopicsThatBothHaveLines() {
-        var map = n("M", [n("one ^aaaa1"), n("two [[#^aaaa1]] ^bbbb2"), n("x [[#^aaaa1]] [[#^bbbb2|why]]"), n("y [[#^bbbb2]]")])
+        var map = n("M", [n("one ^aaaa1"), n("two [[#^aaaa1]] ^bbbb2", [n("k [[#^bbbb2]]", [n("deep [[#^bbbb2|so]]")])]), n("x [[#^aaaa1]] [[#^bbbb2|why]]"), n("y [[#^bbbb2]]")])
         map.mergeWithNext(map.children[0].id)
         XCTAssertEqual(map.children.map(\.title), ["one two ^aaaa1", "x [[#^aaaa1]]", "y [[#^aaaa1]]"])
+        XCTAssertEqual(map.children[0].children[0].title, "k [[#^aaaa1]]"); XCTAssertEqual(map.children[0].children[0].children[0].title, "deep [[#^aaaa1|so]]")
     }
 
     func testLinksThatWereAlreadyBrokenAreLeftAlone() {
