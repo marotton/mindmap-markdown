@@ -115,8 +115,24 @@ enum ThemeLibrary {
 }
 
 enum LayoutStyle: String, CaseIterable, Identifiable {
-    case balanced, right
+    case balanced, right, topDown, outline
     var id: String { rawValue }
-    var label: String { self == .balanced ? "Balanced" : "Right" }
-    var icon: String { self == .balanced ? "arrow.left.and.right" : "arrow.right" }
+    var label: String {
+        switch self {
+        case .balanced: return "Two-Sided"
+        case .right: return "Right"
+        case .topDown: return "Top-Down"
+        case .outline: return "Outline"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .balanced: return "arrow.left.and.right"
+        case .right: return "arrow.right"
+        case .topDown: return "arrow.down"
+        case .outline: return "list.bullet.indent"
+        }
+    }
+    /// Topics are listed under their main branch instead of spreading sideways.
+    var isColumns: Bool { self == .topDown || self == .outline }
 }

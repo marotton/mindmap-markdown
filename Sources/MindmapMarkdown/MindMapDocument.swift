@@ -23,7 +23,8 @@ final class MindMapDocument: ReferenceFileDocument {
         guard let data = configuration.file.regularFileContents,
               let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
         else { throw CocoaError(.fileReadCorruptFile) }
-        if let problem = MapFileCheck.problem(in: text) {
+        if let problem = MapFileCheck.problem(in: text, requireType: Preferences.requireType,
+                                              refuseUnsupported: Preferences.refuseUnsupported) {
             throw MapFileCheck.error(for: problem, fileName: configuration.file.filename ?? "This file")
         }
         let name = configuration.file.filename.map { ($0 as NSString).deletingPathExtension } ?? "Central Idea"
@@ -46,6 +47,7 @@ final class MindMapDocument: ReferenceFileDocument {
     func apply(_ actionName: String, undo: UndoManager?, _ change: (inout MindNode) -> Void) {
         var next = root
         change(&next)
+        if !root.inbox.isEmpty || !next.inbox.isEmpty { next.tidyInbox() }
         guard next != root else { return }
         replace(with: next, actionName: actionName, undo: undo)
     }

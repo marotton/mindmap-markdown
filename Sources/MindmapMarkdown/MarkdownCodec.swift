@@ -112,15 +112,12 @@ enum MarkdownCodec {
                 bullets(node.children, level + 1)
             }
         }
-        func isTask(_ node: MindNode) -> Bool {
-            ["[ ] ", "[x] ", "[X] "].contains { clean(node.title).hasPrefix($0) }
-        }
         /// A group of siblings becomes headings only if one of them has topics under it —
         /// a list of one-liners reads better as bullets than as a stack of tiny headings.
         /// Tasks only work in Markdown as list items, so a group with a task is always bullets.
         func section(_ nodes: [MindNode], headingLevel: Int) {
             guard !nodes.isEmpty else { return }
-            if headingLevel <= deepestHeading, !nodes.contains(where: isTask),
+            if headingLevel <= deepestHeading, !nodes.contains(where: { $0.isDone != nil }),
                nodes.contains(where: { !$0.children.isEmpty }) {
                 for node in nodes {
                     lines += ["", heading(headingLevel, node.title)]

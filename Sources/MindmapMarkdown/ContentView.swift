@@ -5,12 +5,14 @@ struct ContentView: View {
     @ObservedObject var document: MindMapDocument
     @Environment(\.undoManager) private var undoManager
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage("theme") private var themeID = ThemeLibrary.defaultID
     @AppStorage("layoutStyle") private var styleRaw = LayoutStyle.balanced.rawValue
     @AppStorage("showHints") private var showHints = true
     @AppStorage("nameFileAfterRoot") private var nameFileAfterRoot = true
     @AppStorage("autoHideToolbar") private var autoHideToolbar = true
+    @AppStorage("startWithBrainDump") private var startWithBrainDump = true
 
     @StateObject private var ui = EditorUIState()
     @FocusState private var canvasFocused: Bool
@@ -18,11 +20,63 @@ struct ContentView: View {
     private var theme: Theme { Theme(ThemeLibrary.named(themeID), dark: colorScheme == .dark) }
     private var style: LayoutStyle { LayoutStyle(rawValue: styleRaw) ?? .balanced }
     private var root: MindNode { document.root }
-    private func currentLayout() -> MindLayout { MindLayout(root: root, style: style, look: theme.look) }
+    private func currentLayout() -> MindLayout { MindLayout(root: root.arranged, style: style, look: theme.look) }
+
+    /// Topics to keep bright, or `nil` when nothing is focused or filtered.
+    private var bright: Set<UUID>? {
+        var sets: [Set<UUID>] = []
+        if ui.focusMode, let id = ui.selection { sets.append(root.focusSet(on: id)) }
+        if let tag = ui.tag { sets.append(root.topics(tagged: tag)) }
+        guard let first = sets.first else { return nil }
+        return sets.dropFirst().reduce(first) { $0.intersection($1) }
+    }
 
     var body: some View {
+        HStack(spacing: 0) {
+            if ui.showInbox {
+                InboxPanel(items: root.inbox, target: fileTarget.label, theme: theme, draft: $ui.thought,
+                           focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
+                           delete: deleteThought, leave: { canvasFocused = true })
+            }
+            map
+        }
+        .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
+        .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, 84) } }
+        .focusedSceneValue(\.mapCommands, MapCommands(list: commands, openPalette: openPalette))
+        .toolbar { toolbar }
+        .inspector(isPresented: $ui.showSource) {
+            SourcePanel(markdown: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
+                .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
+        }
+        .background(WindowReader { window in
+            ui.window = window
+            if let window {
+                ui.chrome.enabled = autoHideToolbar
+                ui.chrome.attach(to: window)
+            }
+            let isNew = NSDocumentController.shared.document(for: window ?? NSWindow())?.fileURL == nil
+            if nameFileAfterRoot, isNew {
+                FileNameSync.sync(window: window, title: root.title)   // new map: title it after the root
+            }
+            guard window != nil, !ui.didOpen else { return }
+            ui.didOpen = true
+            if isNew && startWithBrainDump { showInbox() } else if !root.inbox.isEmpty { ui.showInbox = true }
+        })
+        .onChange(of: autoHideToolbar) { _, on in ui.chrome.enabled = on }
+        .onChange(of: root.title) { _, title in
+            if nameFileAfterRoot { FileNameSync.sync(window: ui.window, title: title) }
+        }
+        // The panel is the only place inbox thoughts show, so it opens when the first one appears.
+        .onChange(of: root.inbox.isEmpty) { _, isEmpty in if !isEmpty { ui.showInbox = true } }
+        .onChange(of: root.tagCounts.map(\.tag)) { _, tags in
+            if let tag = ui.tag, !tags.contains(tag) { ui.tag = nil }
+        }
+    }
+
+    private var map: some View {
         let layout = currentLayout()
-        GeometryReader { geo in
+        return GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
                     mapStack(layout)
@@ -44,7 +98,11 @@ struct ContentView: View {
                     canvasFocused = true
                     DispatchQueue.main.async { proxy.scrollTo(anchorID(root.id), anchor: .center) }
                 }
-                .onChange(of: geo.size) { _, size in ui.viewport = size }
+                .onChange(of: geo.size) { _, size in
+                    ui.viewport = size
+                    // Opening a side panel must not push the selected topic out of view.
+                    if let id = ui.selection { DispatchQueue.main.async { proxy.scrollTo(anchorID(id)) } }
+                }
                 // Keep the rename box on screen while it grows.
                 .onChange(of: ui.editText) { _, _ in
                     if ui.editing != nil { proxy.scrollTo(editorAnchorID) }
@@ -58,8 +116,6 @@ struct ContentView: View {
                 }
             }
         }
-        .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
-        .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom))
         .overlay(alignment: .bottom) { if showHints { hintBar } }
         .focusable()
         .focused($canvasFocused)
@@ -74,27 +130,9 @@ struct ContentView: View {
                     ui.zoom = clampZoom(ui.pinchBase! * value.magnification)
                 }
                 .onEnded { _ in ui.pinchBase = nil })
-        .toolbar { toolbar }
-        .inspector(isPresented: $ui.showSource) {
-            SourcePanel(markdown: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
-                .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
-        }
-        .background(WindowReader { window in
-            ui.window = window
-            if let window {
-                ui.chrome.enabled = autoHideToolbar
-                ui.chrome.attach(to: window)
-            }
-            if nameFileAfterRoot, NSDocumentController.shared.document(for: window ?? NSWindow())?.fileURL == nil {
-                FileNameSync.sync(window: window, title: root.title)   // new map: title it after the root
-            }
-        })
-        .onChange(of: autoHideToolbar) { _, on in ui.chrome.enabled = on }
-        .onChange(of: root.title) { _, title in
-            if nameFileAfterRoot { FileNameSync.sync(window: ui.window, title: title) }
-        }
-        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: root)
-        .animation(.easeInOut(duration: 0.25), value: styleRaw)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: root)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: styleRaw)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: bright)
     }
 
     // MARK: Map
@@ -102,12 +140,20 @@ struct ContentView: View {
     private func mapStack(_ layout: MindLayout) -> some View {
         ZStack(alignment: .topLeading) {
             MapCanvas(layout: layout, theme: theme, selection: ui.selection, editing: ui.editing,
-                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout))
+                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright)
             if let id = ui.editing, let node = layout[id] {
                 editor(for: node)
             }
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture { ui.selection = nil; canvasFocused = true }
+        .dropDestination(for: String.self) { ids, point in
+            guard let id = ids.first.flatMap(UUID.init), root.inbox.contains(where: { $0.id == id }) else { return false }
+            let hit = layout.nodes.first { $0.frame.insetBy(dx: -8, dy: -8).contains(point) }
+            file(id, under: hit?.id ?? fileTarget.id)
+            return true
+        }
         .coordinateSpace(name: "map")
         .scaleEffect(ui.zoom, anchor: .topLeading)
         .environment(\.colorScheme, theme.isDark ? .dark : .light)   // editor matches the canvas
@@ -143,7 +189,7 @@ struct ContentView: View {
     /// downward line by line instead of running sideways off the canvas.
     private func editorGeometry(for node: LaidOutNode) -> (frame: CGRect, field: CGSize) {
         let natural = TextMeasure.size(ui.editText, font: theme.look.font(node.depth), maxWidth: 4000).width
-        let wrapWidth = max(min(natural, NodeStyle.maxTextWidth), 90)
+        let wrapWidth = max(min(natural, currentLayout().maxTextWidth), 90)
         let textHeight = TextMeasure.size(ui.editText.isEmpty ? "Ag" : ui.editText,
                                           font: theme.look.font(node.depth), maxWidth: wrapWidth).height
         let field = CGSize(width: wrapWidth + 8,          // + NSTextField's line-fragment padding
@@ -176,6 +222,7 @@ struct ContentView: View {
             select: { id in ui.selection = id; canvasFocused = true },
             edit: { id in startEditing(id) },
             toggleFold: { id in ui.selection = id; toggleFold(id); canvasFocused = true },
+            toggleDone: { id in toggleDone(id); canvasFocused = true },
             dragChanged: { id, offset, location in
                 ui.drag = DragState(id: id, offset: offset)
                 ui.dropTarget = dropCandidate(at: location, dragging: id, layout: layout)
@@ -203,7 +250,7 @@ struct ContentView: View {
     private func startEditing(_ id: UUID, text: String? = nil, isNew: Bool = false) {
         guard let node = root.find(id) else { return }
         ui.selection = id
-        ui.editText = text ?? node.title
+        ui.editText = text ?? node.label
         ui.editSelectAll = text == nil
         ui.editIsNew = isNew
         ui.editing = id
@@ -222,7 +269,7 @@ struct ContentView: View {
             // Fold "add topic" and "name it" into one undo step: roll back the add,
             // then re-apply the finished result (or nothing, if it was cancelled/left empty).
             var final = root
-            final.update(id) { $0.title = text }
+            final.update(id) { $0.setLabel(text) }
             let parent = root.parentID(of: id)
             if undoManager?.canUndo == true { undoManager?.undo() }
             if how == .cancel || text.isEmpty {
@@ -234,13 +281,18 @@ struct ContentView: View {
             }
             document.replace(with: final, actionName: "Add Topic", undo: undoManager)
         } else if how != .cancel, !text.isEmpty {
-            document.apply("Rename Topic", undo: undoManager) { $0.update(id) { $0.title = text } }
+            document.apply("Rename Topic", undo: undoManager) { $0.update(id) { $0.setLabel(text) } }
         }
         // Next run-loop turn, so the new child's undo isn't grouped with this commit.
         if how == .commitAndAddChild { DispatchQueue.main.async { addChild() } }
     }
 
     private func addChild() {
+        // A topic added to a main branch called Inbox belongs in the brain dump panel.
+        if let id = ui.selection, let node = root.find(id), node.title == MindNode.inboxTitle, root.parentID(of: id) == root.id {
+            showInbox()
+            return
+        }
         var newID: UUID?
         document.apply("Add Topic", undo: undoManager) { newID = $0.addChild(to: ui.selection ?? $0.id) }
         if let newID { startEditing(newID, text: "", isNew: true) }
@@ -269,10 +321,124 @@ struct ContentView: View {
         document.apply("Move Topic", undo: undoManager) { $0.move(id, by: offset) }
     }
 
+    // MARK: Tasks
+
+    private func toggleTask() {
+        guard let id = ui.selection, id != root.id else { return }
+        document.apply("Change Task", undo: undoManager) { $0.update(id) { $0.setDone($0.isDone == nil ? false : nil) } }
+    }
+
+    private func toggleDone(_ id: UUID?) {
+        guard let id, let done = root.find(id)?.isDone else { return }
+        document.apply(done ? "Reopen Task" : "Complete Task", undo: undoManager) { $0.update(id) { $0.setDone(!done) } }
+    }
+
+    // MARK: Brain dump
+
+    /// Where a filed thought goes: the selected topic, or the center.
+    private var fileTarget: MindNode { ui.selection.flatMap { root.arranged.find($0) } ?? root }
+
+    private func showInbox() {
+        ui.showInbox = true
+        ui.inboxFocus += 1
+    }
+
+    private func addThought() {
+        let text = ui.thought.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        document.apply("Add Thought", undo: undoManager) { $0.addToInbox(MindNode(title: text)) }
+        ui.thought = ""
+    }
+
+    private func file(_ id: UUID, under parent: UUID) {
+        document.apply("File Thought", undo: undoManager) { _ = $0.reparent(id, under: parent) }
+    }
+
+    private func deleteThought(_ id: UUID) {
+        document.apply("Delete Thought", undo: undoManager) { _ = $0.remove(id) }
+    }
+
+    private func moveToInbox() {
+        guard let id = ui.selection, id != root.id, let node = root.find(id) else { return }
+        let parent = root.parentID(of: id)
+        document.apply("Move to Brain Dump", undo: undoManager) { _ = $0.remove(id); $0.addToInbox(node) }
+        ui.selection = parent
+    }
+
+    // MARK: Commands
+
+    private var commands: [MapCommand] {
+        let node = ui.editing == nil ? ui.selection.flatMap { root.find($0) } : nil
+        let topic = node.flatMap { $0.id == root.id ? nil : $0 }
+        func key(_ k: KeyEquivalent, _ m: EventModifiers = .command) -> KeyboardShortcut { KeyboardShortcut(k, modifiers: m) }
+        var list = [
+            MapCommand(title: topic?.isDone == nil ? "Make Task" : "Remove Checkbox", group: .edit, key: key("l"),
+                       enabled: topic != nil, run: toggleTask),
+            MapCommand(title: topic?.isDone == true ? "Mark as Not Done" : "Mark as Done", group: .edit, key: key(.return),
+                       enabled: topic?.isDone != nil) { toggleDone(ui.selection) },
+            MapCommand(title: "Rename Topic", group: .edit, enabled: node != nil) { if let id = ui.selection { startEditing(id) } },
+            MapCommand(title: "Move Topic to Brain Dump", group: .edit, key: key("i", [.command, .shift]),
+                       enabled: topic != nil, run: moveToInbox),
+            MapCommand(title: "Add Thought", group: .edit, key: key("d", [.command, .shift]), run: showInbox),
+            MapCommand(title: ui.showInbox ? "Hide Brain Dump" : "Show Brain Dump", group: .view, key: key("b")) {
+                if ui.showInbox { ui.showInbox = false; canvasFocused = true } else { showInbox() }
+            },
+            MapCommand(title: ui.focusMode ? "Turn Off Focus" : "Focus on Selected Branch", group: .view,
+                       key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
+        ]
+        for (i, s) in LayoutStyle.allCases.enumerated() {
+            list.append(MapCommand(title: "\(s.label) View", group: .view, key: key(KeyEquivalent(Character("\(i + 1)")))) { styleRaw = s.rawValue })
+        }
+        list.append(MapCommand(title: "Zoom to Fit", group: .view, run: zoomToFit))
+        for (tag, _) in root.tagCounts where tag != ui.tag {
+            list.append(MapCommand(title: "Show Only #\(tag)", group: .filter) { ui.tag = tag })
+        }
+        if ui.tag != nil { list.append(MapCommand(title: "Show All Tags", group: .filter) { ui.tag = nil }) }
+        for t in ThemeLibrary.all where t.id != themeID {
+            list.append(MapCommand(title: "Theme: \(t.name)", group: .filter) { themeID = t.id })
+        }
+        for f in Exporter.Format.allCases {
+            list.append(MapCommand(title: "Export as \(f.label)…", group: .export) { export(f) })
+        }
+        return list
+    }
+
+    private func openPalette() {
+        ui.paletteQuery = ""
+        ui.paletteRow = 0
+        ui.showPalette = true
+    }
+
+    private var palette: some View {
+        let actions = commands.filter(\.enabled).map {
+            CommandPalette.Entry(id: $0.title, title: $0.title, detail: $0.shortcutText, run: $0.run)
+        }
+        var topics: [CommandPalette.Entry] = []
+        func visit(_ n: MindNode) {
+            topics.append(.init(id: n.id.uuidString, title: n.label, detail: "Go to topic") { reveal(n.id) })
+            n.children.forEach(visit)
+        }
+        if !ui.paletteQuery.isEmpty { visit(root.arranged) }
+        return CommandPalette(entries: actions + topics, query: $ui.paletteQuery, highlighted: $ui.paletteRow) {
+            ui.showPalette = false
+            canvasFocused = true
+        }
+    }
+
+    /// Selects a topic, unfolding whatever hides it.
+    private func reveal(_ id: UUID) {
+        guard let path = root.indexPath(of: id) else { return }
+        let folded = path.indices.map { root[path: Array(path.prefix($0))] }.filter(\.collapsed)
+        if !folded.isEmpty {
+            document.apply("Expand", undo: undoManager) { map in folded.forEach { f in map.update(f.id) { $0.collapsed = false } } }
+        }
+        DispatchQueue.main.async { ui.selection = id }
+    }
+
     // MARK: Keyboard
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        guard ui.editing == nil else { return .ignored }
+        guard ui.editing == nil, !ui.showPalette else { return .ignored }
         let mods = press.modifiers
         let cmd = mods.contains(.command)
 
@@ -316,6 +482,11 @@ struct ContentView: View {
     private func navigateHorizontal(_ dir: CGFloat) {
         let layout = currentLayout()
         guard let cur = layout[ui.selection] else { ui.selection = root.id; return }
+        if style.isColumns {
+            if dir > 0, cur.hiddenCount > 0 { toggleFold(cur.id) }
+            if let next = currentLayout().neighbor(of: cur.id, dir > 0 ? .right : .left) { ui.selection = next }
+            return
+        }
         func nearestChild(of id: UUID, in l: MindLayout) -> UUID? {
             l.nodes.filter { $0.parent == id && (cur.depth != 0 || $0.side == dir) }
                 .min { abs($0.frame.midY - cur.frame.midY) < abs($1.frame.midY - cur.frame.midY) }?.id
@@ -335,6 +506,10 @@ struct ContentView: View {
     private func navigateVertical(_ dir: CGFloat) {
         let layout = currentLayout()
         guard let cur = layout[ui.selection] else { ui.selection = root.id; return }
+        if style.isColumns {
+            if let next = layout.neighbor(of: cur.id, dir > 0 ? .down : .up) { ui.selection = next }
+            return
+        }
         guard cur.depth > 0 else { return }
         let siblings = layout.nodes.filter { $0.parent == cur.parent && $0.side == cur.side }
             .sorted { $0.frame.midY < $1.frame.midY }
@@ -363,19 +538,19 @@ struct ContentView: View {
         ui.zoom = clampZoom(min((ui.viewport.width - 20) / size.width, (ui.viewport.height - 20) / size.height, 1.5))
     }
 
-    @MainActor private func exportPNG() {
-        let layout = currentLayout()
-        let content = MapCanvas(layout: layout, theme: theme)
-            .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom))
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        guard let cg = renderer.cgImage,
-              let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return }
+    private func export(_ format: Exporter.Format) {
+        guard let data = Exporter.data(format, document: root, layout: currentLayout(), theme: theme) else {
+            NSLog("Mindmap Markdown: couldn't export as \(format.rawValue)")
+            NSSound.beep()
+            return
+        }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "\(root.title.isEmpty ? "Mind Map" : root.title).png"
+        panel.allowedContentTypes = [format.type]
+        let name = FileNameSync.sanitized(root.title)
+        panel.nameFieldStringValue = "\(name.isEmpty ? "Mind Map" : name).\(format.rawValue)"
         panel.begin { response in
-            if response == .OK, let url = panel.url { try? png.write(to: url) }
+            guard response == .OK, let url = panel.url else { return }
+            do { try data.write(to: url) } catch { NSAlert(error: error).runModal() }
         }
     }
 
@@ -384,6 +559,8 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
+            Button { ui.showInbox ? (ui.showInbox = false) : showInbox() } label: { Label("Brain Dump", systemImage: "tray") }
+                .help(root.inbox.isEmpty ? "Brain dump (⌘B)" : "Brain dump, \(root.inbox.count) to arrange (⌘B)")
             Button(action: addChild) { Label("Add Child", systemImage: "arrow.turn.down.right") }
                 .help("Add child topic (Tab)")
             Button(action: addSibling) { Label("Add Sibling", systemImage: "plus") }
@@ -393,12 +570,27 @@ struct ContentView: View {
                 .disabled(ui.selection == nil || ui.selection == root.id)
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            Toggle(isOn: $ui.focusMode) { Label("Focus", systemImage: "scope") }
+                .help("Fade everything outside the selected branch (⇧⌘F)")
+            Menu {
+                let tags = root.tagCounts
+                if tags.isEmpty { Text("Type #tag in a topic to filter by it") }
+                Picker("Tag", selection: $ui.tag) {
+                    Text("All topics").tag(String?.none)
+                    ForEach(tags, id: \.tag) { Text("#\($0.tag) (\($0.count))").tag(Optional($0.tag)) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            } label: {
+                Label("Tags", systemImage: ui.tag == nil ? "tag" : "tag.fill")
+            }
+            .help("Show only topics with a tag")
+
             Menu {
                 Picker("Theme", selection: $themeID) {
                     ForEach(ThemeLibrary.all) { t in Text(t.name).tag(t.id) }
                 }
                 .pickerStyle(.inline)
-                Picker("Layout", selection: $styleRaw) {
+                Picker("View", selection: $styleRaw) {
                     ForEach(LayoutStyle.allCases) { s in Label(s.label, systemImage: s.icon).tag(s.rawValue) }
                 }
                 .pickerStyle(.inline)
@@ -409,7 +601,7 @@ struct ContentView: View {
             } label: {
                 Label("Style", systemImage: "paintpalette")
             }
-            .help("Theme and layout")
+            .help("Theme and view")
 
             ControlGroup {
                 Button { ui.zoom = clampZoom(ui.zoom / 1.2) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
@@ -418,8 +610,10 @@ struct ContentView: View {
                 Button { ui.zoom = clampZoom(ui.zoom * 1.2) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
             }
 
-            Button(action: exportPNG) { Label("Export PNG", systemImage: "square.and.arrow.up") }
-                .help("Export as PNG image")
+            Menu {
+                ForEach(Exporter.Format.allCases, id: \.self) { f in Button("\(f.label)…") { export(f) } }
+            } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .help("Export as an image, PDF or OPML outline")
             Button { ui.showSource.toggle() } label: { Label("Markdown", systemImage: "doc.plaintext") }
                 .help("Show the Markdown that gets saved")
         }
@@ -428,7 +622,7 @@ struct ContentView: View {
     private var hintBar: some View {
         HStack(spacing: 14) {
             hint("Tab", "child"); hint("↩", "sibling"); hint("type", "rename")
-            hint("Space", "fold"); hint("⌘↑↓", "reorder"); hint("drag", "re-parent")
+            hint("Space", "fold"); hint("⌘↑↓", "reorder"); hint("⌘L", "task"); hint("⌘K", "commands")
         }
         .font(.system(size: 11))
         .padding(.horizontal, 14).padding(.vertical, 7)
@@ -486,6 +680,15 @@ final class EditorUIState: ObservableObject {
     @Published var drag: DragState?
     @Published var dropTarget: UUID?
     @Published var showSource = false
+    @Published var showInbox = false
+    @Published var inboxFocus = 0
+    @Published var thought = ""
+    @Published var focusMode = false
+    @Published var tag: String?
+    @Published var showPalette = false
+    @Published var paletteQuery = ""
+    @Published var paletteRow = 0
+    var didOpen = false
     @Published var viewport: CGSize = .zero
     weak var window: NSWindow?
     let chrome = ChromeAutoHider()

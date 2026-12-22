@@ -10,10 +10,14 @@ enum MapFileCheck {
         case unsupported([String])
     }
 
-    static func problem(in text: String) -> Problem? {
+    static func problem(in text: String, requireType: Bool = true, refuseUnsupported: Bool = true) -> Problem? {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
-        guard let end = frontMatterEnd(lines), isMindmap(lines[1..<end]) else { return .notMarkedAsMap }
-        let found = unsupported(in: lines[(end + 1)...])
+        let end = frontMatterEnd(lines)
+        if requireType {
+            guard let end, isMindmap(lines[1..<end]) else { return .notMarkedAsMap }
+        }
+        guard refuseUnsupported else { return nil }
+        let found = unsupported(in: lines[(end.map { $0 + 1 } ?? 0)...])
         return found.isEmpty ? nil : .unsupported(found)
     }
 
