@@ -369,14 +369,14 @@ struct FoldBadge: View {
 
 /// What a right-click on a topic offers.
 struct TopicMenu: View {
-    enum Choice: Equatable { case toggleTask, setDone(Bool), rename, note, delete }
+    enum Choice: Equatable { case setTask(Bool), setDone(Bool), rename, note, delete }
 
     let node: LaidOutNode
     let choose: (Choice) -> Void
 
     var body: some View {
         if node.depth > 0 {
-            Button(node.isDone == nil ? "Make Task" : "Remove Checkbox") { choose(.toggleTask) }
+            Button(node.isDone == nil ? "Make Task" : "Remove Checkbox") { choose(.setTask(node.isDone == nil)) }
             // On a topic that isn't a task yet, this makes it one that's done.
             Button(node.isDone == true ? "Mark as Not Done" : "Mark as Done") { choose(.setDone(node.isDone != true)) }
             Divider()

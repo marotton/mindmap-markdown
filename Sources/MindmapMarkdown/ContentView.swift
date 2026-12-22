@@ -375,18 +375,20 @@ struct ContentView: View {
         let isForAll = ui.selection == id || ui.extra.contains(id)
         if !isForAll || choice == .rename || choice == .note { ui.extra = []; ui.selection = id }
         switch choice {
-        case .toggleTask: toggleTask()
-        case .setDone(let done):
-            let ids = picked
-            document.adopt(ids, undo: undoManager)
-            document.apply(done ? "Mark as Done" : "Mark as Not Done", undo: undoManager) { map in
-                for id in ids { map.update(id) { $0.setDone(done) } }
-            }
+        // Each does what it says to all of them, whatever each one was before.
+        case .setTask(let isTask): changePicked("Change Task") { $0.setDone(isTask ? $0.isDone ?? false : nil) }
+        case .setDone(let done): changePicked(done ? "Mark as Done" : "Mark as Not Done") { $0.setDone(done) }
         case .rename: startEditing(id); return
         case .note: editNote(); return
         case .delete: deleteSelected()
         }
         canvasFocused = true
+    }
+
+    private func changePicked(_ name: String, _ change: (inout MindNode) -> Void) {
+        let ids = picked
+        document.adopt(ids, undo: undoManager)
+        document.apply(name, undo: undoManager) { map in for id in ids { map.update(id, change) } }
     }
 
     // MARK: The board

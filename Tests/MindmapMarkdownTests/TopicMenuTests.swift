@@ -44,6 +44,11 @@ import XCTest
         try choose("Mark as Done", plain); XCTAssertEqual(titles(), ["[x] A", "[ ] B", "[x] C"]); reset()
         ui.selection = start.children[0].id; settle(); ui.extra = [start.children[2].id]; settle()
         try choose("Delete", task); XCTAssertEqual(titles(), ["A", "C"]); reset()
+        // With a mix of tasks and others, it does what the clicked topic's menu says.
+        ui.selection = start.children[0].id; settle(); ui.extra = [start.children[1].id]; settle()
+        try choose("Remove Checkbox", task); XCTAssertEqual(titles(), ["A", "B", "C"]); reset()
+        ui.selection = start.children[0].id; settle(); ui.extra = [start.children[1].id]; settle()
+        try choose("Make Task", plain); XCTAssertEqual(titles(), ["[ ] A", "[ ] B", "C"]); reset()
         try choose("Rename", plain); XCTAssertEqual(ui.editing, start.children[0].id)
         XCTAssertFalse(window.isVisible)
     }
