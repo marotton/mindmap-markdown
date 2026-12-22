@@ -38,6 +38,26 @@ import XCTest
         XCTAssertEqual(MermaidChart.find(in: "no charts", fileExtension: "md").count, 0)
     }
 
+    func testExamplesInIndentedCodeAreNotCharts() {
+        func count(_ text: String) -> Int { MermaidChart.find(in: text, fileExtension: "md").count }
+        let chart = ["```mermaid", "graph TD", "A-->B", "```"]
+        func indented(_ by: String) -> String { chart.map { by + $0 }.joined(separator: "\n") }
+        XCTAssertEqual(count("Type this:\n\n" + indented("    ")), 0)
+        XCTAssertEqual(count("Type this:\n\n" + indented("\t")), 0)
+        XCTAssertEqual(count("- item\n\n" + indented("      ")), 0, "indented code inside a list item")
+        XCTAssertEqual(count("- item\n\nDone.\n\n" + indented("    ")), 0, "the list has ended")
+        XCTAssertEqual(count("Text\n\n" + indented("   ")), 1)
+        // Charts that belong to a list item are real, however deep.
+        XCTAssertEqual(count("- item\n\n" + indented("  ")), 1)
+        XCTAssertEqual(count("1. item\n\n" + indented("    ")), 1)
+        XCTAssertEqual(count("- a\n  - b\n    - c\n\n" + indented("      ")), 1)
+        XCTAssertEqual(count("- item\n\n" + indented("\t")), 1)
+        XCTAssertEqual(count("-\titem\n\n" + indented("      ")), 1, "a tab after the marker")
+        XCTAssertEqual(count("-\titem\n\n" + indented("        ")), 0)
+        // A chart after an example is still found.
+        XCTAssertEqual(count(indented("    ") + "\n\n" + indented("")), 1)
+    }
+
     private func ready(_ sources: [String]) async throws -> MermaidViewer {
         let viewer = MermaidViewer(sources.map { MermaidChart(heading: "H", line: 1, source: $0) })
         for _ in 0..<200 where !viewer.isReady { try await Task.sleep(for: .milliseconds(50)) }
