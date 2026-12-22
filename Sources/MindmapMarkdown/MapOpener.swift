@@ -38,7 +38,7 @@ import UniformTypeIdentifiers
                 let found = link.resolve(from: file, in: MapLibrary.markdownFiles(in: folder, downloadedOnly: false))
                 return (found, found.map(MapLibrary.isMap) ?? false)
             }.value
-            guard let found else { offerNew(link, near: file); return }
+            guard let found else { offerNew(link, near: file, library: folder); return }
             if isMap || !Preferences.requireType { open(found); return }
             let inVault = FileManager.default.fileExists(atPath: folder.appendingPathComponent(".obsidian").path)
             let alert = NSAlert()
@@ -54,23 +54,25 @@ import UniformTypeIdentifiers
         }
     }
 
-    private static func offerNew(_ link: MapLink, near file: URL) {
-        let name = FileNameSync.sanitized((link.target as NSString).lastPathComponent)
-        guard !name.isEmpty else { return }
+    private static func offerNew(_ link: MapLink, near file: URL, library: URL) {
+        let name = (link.target as NSString).lastPathComponent
+        guard let new = link.newFile(from: file, library: library) else {
+            say("There’s no map called “\(link.target)”.", "It can’t be created because the name isn’t allowed for a file.")
+            return
+        }
         let alert = NSAlert()
         alert.messageText = "There’s no map called “\(name)”."
-        alert.informativeText = "You can create it next to this map."
+        alert.informativeText = "You can create it in “\(new.deletingLastPathComponent().lastPathComponent)”."
         alert.addButton(withTitle: "Create Map")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            open(try write(MindNode(title: name), to: file.deletingLastPathComponent().appendingPathComponent(name + ".md")))
-        } catch { NSAlert(error: error).runModal() }
+        do { open(try write(MindNode(title: name), to: new)) } catch { NSAlert(error: error).runModal() }
     }
 
     /// Never replaces a file that's already there.
     @discardableResult
     static func write(_ map: MindNode, to file: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(MarkdownCodec.serialize(map).utf8).write(to: file, options: .withoutOverwriting)
         return file
     }
@@ -90,6 +92,7 @@ import UniformTypeIdentifiers
             save.directoryURL = source.deletingLastPathComponent()
             save.nameFieldStringValue = name + ".md"
             guard save.runModal() == .OK, let target = save.url else { return }
+            guard !isOpen(target) else { return }
             // The panel has already asked before replacing a file.
             try Data(MarkdownCodec.serialize(map).utf8).write(to: target, options: .atomic)
             open(target)
@@ -97,6 +100,16 @@ import UniformTypeIdentifiers
             NSLog("Mindmap Markdown: import failed: \(error.localizedDescription)")
             say("“\(source.lastPathComponent)” couldn’t be imported.", error.localizedDescription)
         }
+    }
+
+    /// Replacing the file of an open map would leave its window with the old one, and saving
+    /// there would undo the change. Says so when that's the case.
+    static func isOpen(_ file: URL) -> Bool {
+        let wanted = file.resolvingSymlinksInPath().standardizedFileURL
+        guard NSDocumentController.shared.documents.contains(where: { $0.fileURL?.resolvingSymlinksInPath().standardizedFileURL == wanted })
+        else { return false }
+        say("“\(file.lastPathComponent)” is open.", "Close it first, or use another name.")
+        return true
     }
 
     private static func say(_ title: String, _ detail: String) {

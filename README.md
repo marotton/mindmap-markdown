@@ -191,7 +191,7 @@ it with a backslash in front so it stays part of the note.
 
 **Links.** Type `[[name]]` in a topic, or `[[name|other words]]` to show something else. The app looks
 next to the current map first, then through the rest of your Obsidian vault, or the map's folder if
-it isn't in a vault. If there's no such map it offers to create one. A link to an ordinary note
+it isn't in a vault. If there's no such map it offers to create one. `[[folder/name]]` works too. A link to an ordinary note
 opens it in Obsidian or shows it in the Finder.
 
 **Search.** **⌘K** also looks at topics and notes in your other maps, in the same vault or folder.

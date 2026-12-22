@@ -31,6 +31,16 @@ struct MapLink: Equatable {
         }
     }
 
+    /// Where to create the map a link asks for, so that the link then finds it: next to the
+    /// current map, or for `[[folder/name]]` in that folder of the library. `nil` if the name
+    /// can't be a file name.
+    func newFile(from file: URL, library: URL) -> URL? {
+        let parts = target.split(separator: "/").map(String.init)
+        guard !parts.isEmpty, parts.allSatisfy({ FileNameSync.sanitized($0) == $0 }) else { return nil }
+        let folder = parts.count > 1 ? library : file.deletingLastPathComponent()
+        return parts.reduce(folder) { $0.appendingPathComponent($1) }.appendingPathExtension("md")
+    }
+
     /// The file a link points to: next to the current map first, then anywhere in the library.
     /// Like Obsidian, only the name has to match, in any case.
     func resolve(from file: URL?, in files: [URL]) -> URL? {
