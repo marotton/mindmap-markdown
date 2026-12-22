@@ -92,6 +92,7 @@ import UniformTypeIdentifiers
             save.directoryURL = source.deletingLastPathComponent()
             save.nameFieldStringValue = name + ".md"
             guard save.runModal() == .OK, let target = save.url else { return }
+            guard !isOpen(target) else { return }
             // The panel has already asked before replacing a file.
             try Data(MarkdownCodec.serialize(map).utf8).write(to: target, options: .atomic)
             open(target)
@@ -99,6 +100,16 @@ import UniformTypeIdentifiers
             NSLog("Mindmap Markdown: import failed: \(error.localizedDescription)")
             say("“\(source.lastPathComponent)” couldn’t be imported.", error.localizedDescription)
         }
+    }
+
+    /// Replacing the file of an open map would leave its window with the old one, and saving
+    /// there would undo the change. Says so when that's the case.
+    static func isOpen(_ file: URL) -> Bool {
+        let wanted = file.resolvingSymlinksInPath().standardizedFileURL
+        guard NSDocumentController.shared.documents.contains(where: { $0.fileURL?.resolvingSymlinksInPath().standardizedFileURL == wanted })
+        else { return false }
+        say("“\(file.lastPathComponent)” is open.", "Close it first, or use another name.")
+        return true
     }
 
     private static func say(_ title: String, _ detail: String) {

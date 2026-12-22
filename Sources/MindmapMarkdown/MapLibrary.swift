@@ -34,12 +34,14 @@ enum MapLibrary {
         return files.sorted { $0.path < $1.path }
     }
 
-    /// Reads only the start of a file to see if it's marked as a map.
+    /// Reads only as much of a file as it takes to see if it's marked as a map.
     static func isMap(_ file: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
         defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: 4096) else { return false }
-        return MapFileCheck.isMarked(String(decoding: data, as: UTF8.self))
+        guard var data = try? handle.read(upToCount: 4096) else { return false }
+        if let answer = MapFileCheck.isMarked(String(decoding: data, as: UTF8.self)) { return answer }
+        if let rest = try? handle.readToEnd() { data += rest }
+        return MapFileCheck.isMarked(String(decoding: data, as: UTF8.self)) ?? false
     }
 
     /// Topics in other maps that contain every word.

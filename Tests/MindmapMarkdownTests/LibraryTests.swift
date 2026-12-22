@@ -74,6 +74,14 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(MapLibrary.isMap(folder.appendingPathComponent("note.md")))
     }
 
+    func testMapsWithLongFrontMatterAreRecognized() throws {
+        let tags = (0..<900).map { "  - tag\($0) é" }.joined(separator: "\n")
+        let long = try file("long.md", "---\ntags:\n\(tags)\ntype: mindmap\n---\n# Long", map: false)
+        XCTAssertTrue(MapLibrary.isMap(long))
+        XCTAssertFalse(MapLibrary.isMap(try file("open.md", "---\ntype: mindmap\n\(tags)", map: false)), "never closed")
+        XCTAssertFalse(MapLibrary.isMap(try file("empty.md", "", map: false)))
+    }
+
     @MainActor func testSearchCoversOtherMapsAndSeesChanges() async throws {
         let here = try file("here.md", "# Here"), other = try file("Garage.md", "# Garage\n\n## Power\n\n- [ ] Shop lights #buy\n\n  from the hardware store\n")
         try file("note.md", "- Shop lights\n", map: false)
