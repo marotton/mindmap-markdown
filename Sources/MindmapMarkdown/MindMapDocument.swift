@@ -47,7 +47,7 @@ final class MindMapDocument: ReferenceFileDocument {
     func apply(_ actionName: String, undo: UndoManager?, _ change: (inout MindNode) -> Void) {
         var next = root
         change(&next)
-        if !root.inbox.isEmpty || !next.inbox.isEmpty { next.tidyInbox() }
+        next.tidyInbox(previous: root)
         guard next != root else { return }
         replace(with: next, actionName: actionName, undo: undo)
     }

@@ -101,7 +101,10 @@ struct ContentView: View {
                 .onChange(of: geo.size) { _, size in
                     ui.viewport = size
                     // Opening a side panel must not push the selected topic out of view.
-                    if let id = ui.selection { DispatchQueue.main.async { proxy.scrollTo(anchorID(id)) } }
+                    // Wait for the scroll view to take its new size, or it scrolls to the old place.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        if let id = ui.selection { proxy.scrollTo(anchorID(id), anchor: .center) }
+                    }
                 }
                 // Keep the rename box on screen while it grows.
                 .onChange(of: ui.editText) { _, _ in
