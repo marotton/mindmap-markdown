@@ -64,6 +64,15 @@ import XCTest
         doc.keep([doc.review.suggestions[1].id], undo: nil); XCTAssertEqual(outline(doc.root), "M(B(b1),C,a1(A(a2)))")
     }
 
+    func testKeepingOneLeavesUnrelatedOnesWaiting() {
+        let (doc, id) = trip()
+        doc.suggest([.edit(id["B"]!, title: "BB", note: nil, task: nil), .move(id["a1"]!, parent: id["M"]!, before: nil),
+                     .delete(id["C"]!), .move(id["A"]!, parent: id["a1"]!, before: nil)], client: "X")
+        doc.keep([doc.review.suggestions[3].id], undo: nil)
+        XCTAssertEqual(outline(doc.root), "M(B(b1),C,a1(A(a2)))", "only the move it needs comes along")
+        XCTAssertEqual(doc.review.suggestions.map(\.edit.topic), [id["B"]!, id["C"]!])
+    }
+
     func testThePersonsOwnWork() {
         let (doc, id) = trip(), new = n("new"), other = n("other")
         doc.suggest([.add(new, parent: id["B"]!, before: nil), .add(other, parent: id["C"]!, before: nil), .delete(id["a2"]!)], client: "X")

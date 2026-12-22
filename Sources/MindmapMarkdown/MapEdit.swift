@@ -197,9 +197,20 @@ struct Review {
             needs.formUnion(edit.needs)
         }
         chosen.sort()
-        var trial = root
-        // If it still can't be made, it depends on the others in some other way.
-        if !chosen.allSatisfy({ suggestions[$0].edit.apply(to: &trial) }) { chosen = Array(0...i) }
+        func works(_ list: [Int]) -> Bool {
+            var trial = root
+            return list.allSatisfy { suggestions[$0].edit.apply(to: &trial) }
+        }
+        // If it still can't be made, an earlier move has to come first. Leave out every
+        // suggestion it can do without, so nothing else is kept unasked.
+        if !works(chosen) {
+            let known = Set(chosen)
+            chosen = Array(0...i)
+            for j in (0..<i).reversed() where !known.contains(j) {
+                let fewer = chosen.filter { $0 != j }
+                if works(fewer) { chosen = fewer }
+            }
+        }
         let edits = chosen.map { suggestions[$0].edit }
         for j in chosen.reversed() { suggestions.remove(at: j) }
         return edits
