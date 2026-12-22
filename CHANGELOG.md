@@ -54,6 +54,13 @@ Based on the original version 1.0.4.
 - **AI access** through MCP, off until you turn it on. AI apps can read, search, open, create and
   change maps, with a checkbox for each. Deleting is off at first, and asks you when it's on.
   Works with the 2026-07-28 version of MCP and older ones, and as a command.
+- **AI apps can do more:** several changes in one request, search by tag, task and date, see a picture
+  of a map, add loose thoughts, and hear which changes you kept or discarded and why. They also get
+  ready-made requests, and maps to pick with `@`.
+- **More ways to decide on AI changes:** a list grouped by request, keeping or discarding a whole
+  request, the AI app's reason for each change, and a reason back. Version History names the AI app.
+- **Private topics.** AI apps can't see topics tagged `#private`, or maps with `ai: false` at the top.
+- **One-click setup** for Claude Desktop, a skill for Claude Code, and your own instructions for AI apps.
 - **PDF and OPML export**, next to PNG. OPML includes the inbox.
 - **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
   existing window options. The protections are on unless you turn them off.

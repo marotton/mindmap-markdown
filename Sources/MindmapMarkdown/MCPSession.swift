@@ -46,24 +46,41 @@ typealias JSON = [String: Any]
         }
         if let client = (meta[Self.meta + "clientInfo"] ?? params["clientInfo"]) as? JSON { remember(client) }
         let isModern = version == Self.modern
+        /// What the current version wants to know about lists.
+        func list(_ result: JSON) -> JSON { isModern ? result.merging(["resultType": "complete", "ttlMs": 0, "cacheScope": "private"]) { $1 } : result }
 
         switch method {
         case "initialize":
             isLegacy = true
             let wanted = params["protocolVersion"] as? String ?? ""
             answer(id, ["protocolVersion": Self.legacy.contains(wanted) ? wanted : Self.legacy[0],
-                        "capabilities": ["tools": ["listChanged": true]], "serverInfo": Self.info, "instructions": Self.instructions])
+                        "capabilities": Self.capabilities, "serverInfo": Self.info, "instructions": instructions])
         case "server/discover":
             answer(id, ["resultType": "complete", "supportedVersions": [Self.modern] + Self.legacy,
-                        "capabilities": ["tools": ["listChanged": true]], "instructions": Self.instructions,
+                        "capabilities": Self.capabilities, "instructions": instructions,
                         "_meta": [Self.meta + "serverInfo": Self.info], "ttlMs": 0, "cacheScope": "private"])
         case "ping": answer(id, [:])
         case "tools/list":
             if params["cursor"] is String { fail(id, -32602, "Invalid cursor"); return }
             lastTools = tools.available.map(\.name)
-            var result: JSON = ["tools": tools.available.map(\.definition)]
-            if isModern { result.merge(["resultType": "complete", "ttlMs": 0, "cacheScope": "private"]) { $1 } }
+            answer(id, list(["tools": tools.available.map(\.definition)]))
+        case "prompts/list": answer(id, list(["prompts": AIPrompt.all.map(\.definition)]))
+        case "prompts/get":
+            guard let prompt = AIPrompt.all.first(where: { $0.name == params["name"] as? String }) else {
+                fail(id, -32602, "Unknown prompt: \(params["name"] as? String ?? "none")"); return
+            }
+            var result: JSON = ["description": prompt.description, "messages": [
+                ["role": "user", "content": ["type": "text", "text": prompt.message(params["arguments"] as? JSON ?? [:])]] as JSON]]
+            if isModern { result["resultType"] = "complete" }
             answer(id, result)
+        case "resources/list": answer(id, list(["resources": tools.resources()]))
+        case "resources/templates/list":
+            answer(id, list(["resourceTemplates": [["uriTemplate": "mindmap://map/{+map}", "name": "Mind map", "mimeType": "text/markdown",
+                                                    "description": "A map's Markdown, by its name from list_maps."]]]))
+        case "resources/read":
+            let uri = params["uri"] as? String ?? ""
+            guard let text = tools.resource(uri) else { fail(id, -32602, "Resource not found", ["uri": uri]); return }
+            answer(id, list(["contents": [["uri": uri, "mimeType": "text/markdown", "text": text]]]))
         case "tools/call":
             guard let name = params["name"] as? String, let tool = AITools.all.first(where: { $0.name == name }) else {
                 fail(id, -32602, "Unknown tool: \(params["name"] as? String ?? "none")"); return
@@ -73,8 +90,11 @@ typealias JSON = [String: Any]
                 guard let self else { return }
                 var result: JSON
                 do {
-                    let value = try await tools.call(tool, arguments, client: clientName)
-                    result = ["content": [["type": "text", "text": Self.text(value)]], "structuredContent": value, "isError": false]
+                    var value = try await tools.call(tool, arguments, client: clientName)
+                    let picture = value.removeValue(forKey: AITools.pictureKey) as? String
+                    var content: [JSON] = [["type": "text", "text": Self.text(value)]]
+                    if let picture { content.append(["type": "image", "data": picture, "mimeType": "image/png"]) }
+                    result = ["content": content, "structuredContent": value, "isError": false]
                 } catch {
                     let words = (error as? AITools.Problem)?.message ?? error.localizedDescription
                     NSLog("Mindmap Markdown: AI tool \(name) failed: \(words)")
@@ -124,13 +144,22 @@ typealias JSON = [String: Any]
 
     // MARK: Messages
 
+    // Some AI apps only use the first 512 characters, so what matters most comes first.
     static let instructions = """
-    Mind maps are Markdown files that the person has open or keeps in one folder. Call read_map before changing a map: it gives \
-    each topic an id and the map a revision. Send that revision with every change. Ids shift when topics are added, moved or \
-    removed, so use the ids and revision from the latest answer. Titles are short; put longer text in a topic's note. \
-    [[Name]] in a title links to another map. The person may review your changes: then they show on the map, and in what you read, but aren't in the file until kept. \
-    If a change is refused, tell the person why instead of trying another way.
+    Mind maps the person has open or shares. Call read_map before changing one: it gives each topic an id and the map a revision. \
+    Send the revision with every change, and use the ids from the latest answer, because they shift. Make related changes with one \
+    change_map call. The person may review changes: those show on the map but aren't saved until kept. get_decisions says what was \
+    kept or discarded, and why. If a change is refused, tell the person why instead of trying another way. \
+    Titles are short; put longer text, and links to sources, in a topic's note. [[Name]] in a title links to another map. \
+    Unsorted thoughts are under Inbox. Topics the person marked private aren't shown to you.
     """
+
+    private var instructions: String {
+        let notes = tools.access().notes
+        return Self.instructions + (notes.isEmpty ? "" : "\n\nThe person's own wishes for their maps:\n" + notes)
+    }
+
+    private static let capabilities: JSON = ["tools": ["listChanged": true], "prompts": JSON(), "resources": JSON()]
 
     private static var info: JSON {
         ["name": "mindmap-markdown", "title": "Mindmap Markdown",

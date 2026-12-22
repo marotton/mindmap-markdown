@@ -18,6 +18,7 @@ import XCTest
         tools.ask = { [unowned self] in asked.append($0); return allow }
         tools.openMap = { [unowned self] in opened.append($0) }
         tools.openFiles = { [] }
+        tools.record = { _, _, _ in }          // never the person's real list
         asked = []; opened = []; allow = true
         try file("maps/Trip.md", "---\ntype: mindmap\ntags: [x]\n---\n# Trip\n\n## Tokyo\n\ngo in spring\n\n- [ ] Museum #early\n- Shibuya\n\n## Food\n\n- Ramen\n")
         try file("maps/work/Plan.md", "---\ntype: mindmap\n---\n# Plan\n\n- ship it\n")
@@ -62,7 +63,7 @@ import XCTest
     func testEveryAbilityCanBeTurnedOff() async throws {
         for ability in AIAccess.Ability.allCases {
             access.abilities = Set(AIAccess.Ability.allCases).subtracting([ability])
-            for tool in AITools.all where tool.ability == ability {
+            for tool in AITools.all where tool.ability == ability && tool.orElse.isEmpty {
                 XCTAssertFalse(tools.available.contains { $0.name == tool.name })
                 await fails(tool.name, [:], "turned off")
             }
@@ -77,7 +78,7 @@ import XCTest
         let first = AIAccess.current(defaults)
         XCTAssertFalse(first.isEnabled); XCTAssertNil(first.folder); XCTAssertEqual(first.ask, .removing)
         XCTAssertFalse(first.abilities.contains(.delete)); XCTAssertFalse(first.abilities.contains(.trash)); XCTAssertEqual(first.abilities.count, 5)
-        XCTAssertTrue(first.reviews)
+        XCTAssertTrue(first.reviews); XCTAssertTrue(first.hidesPrivate); XCTAssertEqual(first.notes, "")
         XCTAssertTrue(AIAccess.Ability.allCases.allSatisfy { !first.allows($0) })
     }
 
@@ -332,7 +333,7 @@ import XCTest
         func code(_ i: Int) -> Int? { (sent()[i]["error"] as? JSON)?["code"] as? Int }
         s.receive(Data("{oops".utf8)); XCTAssertEqual(code(4), -32700)
         s.receive(Data("[]".utf8)); XCTAssertEqual(code(5), -32600)
-        send(s, ["jsonrpc": "2.0", "id": 3, "method": "resources/list"]); XCTAssertEqual(code(6), -32601)
+        send(s, ["jsonrpc": "2.0", "id": 3, "method": "completion/complete"]); XCTAssertEqual(code(6), -32601)
         send(s, ["jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": ["name": "rm_rf"]]); XCTAssertEqual(code(7), -32602)
         send(s, ["jsonrpc": "2.0", "id": 5, "method": "ping", "params": ["_meta": ["io.modelcontextprotocol/protocolVersion": "1900-01-01"]]])
         XCTAssertEqual(code(8), -32022)

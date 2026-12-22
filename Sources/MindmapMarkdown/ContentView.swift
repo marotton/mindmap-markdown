@@ -79,7 +79,7 @@ struct ContentView: View {
             .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
         }
         .sheet(isPresented: Binding(get: { ui.versions != nil }, set: { if !$0 { ui.versions = nil } })) {
-            HistoryView(versions: ui.versions ?? [], name: root.label, current: root, theme: theme, style: style,
+            HistoryView(versions: ui.versions ?? [], name: root.label, current: root, theme: theme, style: style, aiChanges: aiChanges,
                         restore: { map in
                             ui.versions = nil
                             document.replace(with: map, actionName: "Restore Version", undo: undoManager)
@@ -98,6 +98,8 @@ struct ContentView: View {
         }
         .onChange(of: suggestions.map(\.id)) { old, new in
             if let current = ui.reviewing, new.contains(current) { return }
+            ui.whyDiscard = nil         // it was about one that's gone
+            if new.count < 2 { ui.showsReviewList = false }
             let at = ui.reviewing.flatMap { old.firstIndex(of: $0) } ?? 0
             ui.reviewing = new.isEmpty ? nil : new[min(at, new.count - 1)]
             // Show the first of a new batch, but don't take someone away from their work.
@@ -108,7 +110,13 @@ struct ContentView: View {
         .onChange(of: ui.selection.flatMap { shown.find($0)?.note }) { _, note in
             if note != NoteText.tidy(ui.noteDraft) { ui.noteTimer?.invalidate(); ui.noteTimer = nil; loadNote() }
         }
-        .onAppear { document.commitPendingEdits = { [weak ui] in ui?.commitNote?() } }
+        .onAppear {
+            document.commitPendingEdits = { [weak ui] in ui?.commitNote?() }
+            document.onKept = { [weak ui] client, count in
+                guard let window = ui?.window, let file = NSDocumentController.shared.document(for: window)?.fileURL else { return }
+                AIChangeLog.shared.record(file, client: client, count: count)
+            }
+        }
         .onDisappear { commitNote(); ui.commitNote = nil }
         .background(WindowReader { window in
             ui.window = window
@@ -660,9 +668,13 @@ struct ContentView: View {
 
     private func reviewBar(_ s: Suggestion) -> some View {
         let at = suggestions.firstIndex { $0.id == s.id } ?? 0, count = suggestions.count
-        return ReviewBar(suggestion: s, summary: s.edit.summary(in: shown, old: root), place: at + 1, count: count,
+        let group = suggestions.filter { $0.group == s.group }.map(\.id)
+        let list = ReviewList(groups: ReviewList.groups(suggestions, in: shown, old: root), current: s.id, show: go, keep: keep, discard: { discard($0) })
+        return ReviewBar(suggestion: s, summary: s.edit.summary(in: shown, old: root), place: at + 1, count: count, groupCount: group.count,
+                         showsList: $ui.showsReviewList, why: $ui.whyDiscard, list: AnyView(list),
                          step: { go(to: suggestions[(at + $0 + count) % count].id) },
-                         keep: { keep([s.id]) }, discard: { discard(s.id) },
+                         keep: { keep([s.id]) }, discard: { ui.whyDiscard = nil; discard(s.id, reason: $0) },
+                         keepGroup: { keep(group) }, discardGroup: { discard(group) },
                          keepAll: { keep(suggestions.map(\.id)) }, discardAll: { discard(nil) })
             .padding(.bottom, 12)
     }
@@ -680,9 +692,11 @@ struct ContentView: View {
         moveOn(from: at)
     }
 
-    private func discard(_ id: UUID?) {
-        let at = place(id)
-        document.discard(id)
+    private func discard(_ id: UUID?, reason: String = "") { discard(id.map { [$0] } ?? suggestions.map(\.id), reason: reason) }
+
+    private func discard(_ ids: [UUID], reason: String = "") {
+        let at = place(ids.first)
+        document.discard(ids, reason: reason.trimmingCharacters(in: .whitespaces))
         if let id = ui.selection, shown.find(id) == nil { ui.selection = root.id }
         moveOn(from: at)
     }
@@ -828,6 +842,13 @@ struct ContentView: View {
 
     // MARK: Commands
 
+    /// What AI apps changed between the version before this one and this one. A version is
+    /// written a moment after the change, when the map is saved.
+    private func aiChanges(_ version: MapVersion) -> String? {
+        guard let file = fileURL, let all = ui.versions, let i = all.firstIndex(where: { $0.id == version.id }) else { return nil }
+        return AIChangeLog.shared.summary(file, after: i + 1 < all.count ? all[i + 1].date : .distantPast, through: version.date)
+    }
+
     private var fileURL: URL? {
         ui.window.flatMap { NSDocumentController.shared.document(for: $0)?.fileURL }
     }
@@ -943,6 +964,8 @@ struct ContentView: View {
             list += [
                 MapCommand(title: "Keep Suggestion", group: .review, key: key(.return, [.command, .option])) { keep([s.id]) },
                 MapCommand(title: "Discard Suggestion", group: .review, key: key(.delete, [.command, .option])) { discard(s.id) },
+                MapCommand(title: "Discard and Say Why…", group: .review) { ui.whyDiscard = "" },
+                MapCommand(title: "Show All Suggestions", group: .review, enabled: suggestions.count > 1) { ui.showsReviewList = true },
                 MapCommand(title: "Keep All Suggestions", group: .review) { keep(suggestions.map(\.id)) },
                 MapCommand(title: "Discard All Suggestions", group: .review) { discard(nil) },
             ]
@@ -1292,6 +1315,8 @@ final class EditorUIState: ObservableObject {
     @Published var marked: Set<UUID> = []
     /// A topic to select.
     @Published var revealRequest: UUID?
+    @Published var showsReviewList = false
+    @Published var whyDiscard: String?
     /// The suggestion the review bar shows.
     @Published var reviewing: UUID?
     @Published var zoom: CGFloat = 1

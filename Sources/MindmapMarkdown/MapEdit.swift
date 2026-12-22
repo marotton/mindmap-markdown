@@ -47,6 +47,18 @@ enum MapEdit: Equatable {
         return true
     }
 
+    /// Which kind of change it is, to tell whether several are the same.
+    var kind: Int {
+        switch self {
+        case .add: return 0
+        case .edit: return 1
+        case .move: return 2
+        case .delete: return 3
+        case .connect: return 4
+        case .disconnect: return 5
+        }
+    }
+
     /// Topics that come into being with this change.
     var creates: Set<UUID> {
         guard case .add(let node, _, _) = self else { return [] }
@@ -78,10 +90,17 @@ enum MapEdit: Equatable {
 
     /// What it would do, in words that follow "suggests:". `old` has the names from before.
     func summary(in map: MindNode, old: MindNode? = nil) -> String {
-        func name(_ id: UUID) -> String { "“\(map.find(id)?.shown ?? "?")”" }
+        func name(_ id: UUID) -> String {
+            guard let node = map.find(id) else { return "“?”" }
+            return node.title == MindNode.inboxTitle && map.parentID(of: id) == map.id ? "the brain dump" : "“\(node.shown)”"
+        }
         func more(_ n: MindNode) -> String { n.descendantCount == 0 ? "" : ", with \(n.descendantCount) under it" }
         switch self {
-        case .add(let node, let parent, _): return "add “\(node.shown)” under \(name(parent))\(more(node))"
+        case .add(let node, let parent, _):
+            if node.title == MindNode.inboxTitle, parent == map.id, !node.children.isEmpty {
+                return "add \(node.children.map { "“\($0.shown)”" }.joined(separator: ", ")) to the brain dump"
+            }
+            return "add “\(node.shown)” \(name(parent) == "the brain dump" ? "to" : "under") \(name(parent))\(more(node))"
         case .edit(let id, let title, let note, let task):
             return "change “\((old?.find(id) ?? map.find(id))?.shown ?? "?")”: \(Self.parts(title, note, task).joined(separator: ", "))"
         case .move(let id, let parent, _): return "move \(name(id)) under \(name(parent))"
@@ -97,6 +116,10 @@ struct Suggestion: Identifiable, Equatable {
     let id = UUID()
     let client: String
     var edit: MapEdit
+    /// Changes that were asked for together have the same one.
+    var group = UUID()
+    /// Why, in the AI app's words.
+    var reason = ""
 }
 
 /// The suggestions for one map, and what the map looks like with them. The map itself, and its
@@ -143,32 +166,35 @@ struct Review {
     /// Adds a change to the list. One that only touches topics still waiting to be added becomes
     /// part of adding them, and a second change of the same kind replaces the first, so each
     /// suggestion can be kept or discarded alone.
-    mutating func add(_ edit: MapEdit, client: String, to root: MindNode) {
+    mutating func add(_ edit: MapEdit, client: String, group: UUID = UUID(), reason: String = "", to root: MindNode) {
         var goal = draft
         guard edit.apply(to: &goal) else { return }
         goal.tidyInbox(previous: root)
         goal.tidyConnections(previous: root)
         var next = self
-        next.combine(edit, client: client)
+        next.combine(Suggestion(client: client, edit: edit, group: group, reason: reason))
         next.update(root)
         if next.draft != goal {
             // Suggestions in between depend on the earlier one, so this one stays separate.
             next = self
-            next.suggestions.append(Suggestion(client: client, edit: edit))
+            next.suggestions.append(Suggestion(client: client, edit: edit, group: group, reason: reason))
             next.update(root)
         }
         self = next
     }
 
-    private mutating func combine(_ edit: MapEdit, client: String) {
-        var edit = edit
+    private mutating func combine(_ new: Suggestion) {
+        var edit = new.edit
+        /// The newest reason is the one that explains what's there now.
+        func explain(_ list: inout [Suggestion], _ i: Int) { if !new.reason.isEmpty { list[i].reason = new.reason } }
         for i in suggestions.indices.reversed() {
             switch (suggestions[i].edit, edit) {
             case (.add(var node, let parent, let before), _) where edit.needs.allSatisfy({ node.find($0) != nil }):
                 if edit == .delete(node.id) { suggestions.remove(at: i); return }
-                if edit.apply(to: &node) { suggestions[i].edit = .add(node, parent: parent, before: before); return }
+                if edit.apply(to: &node) { suggestions[i].edit = .add(node, parent: parent, before: before); explain(&suggestions, i); return }
             case (.edit(let id, let title, let note, let task), .edit(let same, let newTitle, let newNote, let newTask)) where same == id:
                 suggestions[i].edit = .edit(id, title: newTitle ?? title, note: newNote ?? note, task: newTask ?? task)
+                explain(&suggestions, i)
                 return
             case (.move(let id, _, _), .move(let same, _, _)) where same == id: suggestions.remove(at: i)
             case (.connect(let a, let b, _, let id), .connect(let c, let d, let label, _)) where a == c && b == d:
@@ -178,7 +204,7 @@ struct Review {
             default: break
             }
         }
-        suggestions.append(Suggestion(client: client, edit: edit))
+        suggestions.append(Suggestion(client: new.client, edit: edit, group: new.group, reason: new.reason))
     }
 
     /// The changes to make to keep one suggestion: itself, after any it depends on. They leave

@@ -37,6 +37,17 @@ enum Exporter {
             .replacingOccurrences(of: "\n", with: "&#10;")
     }
 
+    /// A picture no bigger than `longest` pixels on its longer side, and at most twice life size.
+    @MainActor static func picture(_ layout: MindLayout, theme: Theme, longest: CGFloat) -> (data: Data, width: Int, height: Int)? {
+        let content = MapCanvas(layout: layout, theme: theme)
+            .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom))
+            .environment(\.colorScheme, theme.isDark ? .dark : .light)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = min(2, longest / max(layout.size.width, layout.size.height, 1))
+        guard let image = renderer.cgImage, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
+        return (data, image.width, image.height)
+    }
+
     @MainActor static func data(_ format: Format, document root: MindNode, layout: MindLayout, theme: Theme) -> Data? {
         if format == .opml { return Data(opml(root).utf8) }
         let content = MapCanvas(layout: layout, theme: theme)

@@ -256,30 +256,47 @@ Any AI app that supports [MCP](https://modelcontextprotocol.io) can use your map
 Codex, LM Studio, Cursor and others.
 
 1. Turn on **Settings ▸ AI Access**, and choose the folder of maps to share.
-2. For Claude Code, click **Copy Command for Claude Code** and paste it in Terminal. For other apps,
-   click **Copy Settings for Other Apps** and add that to the app's MCP settings.
+2. Connect your AI app:
+   - **Claude Desktop:** click **Connect**, then quit and reopen Claude.
+   - **Claude Code or Codex:** click **Copy Command** and paste it in Terminal. **Install Skill** also
+     teaches Claude Code what makes a good map.
+   - **Anything else:** click **Copy Settings** and add that to the app's MCP settings.
 
 | Checkbox | Tools it allows | At first |
 |---|---|---|
-| Read and search maps | `list_maps`, `read_map`, `search_maps`, `get_view` | On |
+| Read and search maps | `list_maps`, `read_map`, `search_maps`, `get_view`, `get_image`, `get_decisions` | On |
 | Open maps and change the view | `open_map` | On |
 | Create maps | `create_map` | On |
-| Add topics | `add_topics` | On |
+| Add topics | `add_topics`, `capture` | On |
 | Edit and move topics | `edit_topic`, `move_topic`, `connect_topics` | On |
 | Delete topics | `delete_topics` | Off |
 | Move maps to the Trash | `trash_map` | Off |
+
+`change_map` makes several changes at once, all or none, using whichever of adding, editing and
+deleting you allow. `withdraw_changes` takes back changes you haven't decided on.
+
+**Ready-made requests.** AI apps that support MCP prompts list these: sort my brain dump, ask me
+questions, find gaps, turn into a plan, challenge this, weekly review and make a map of this. In
+Claude Code they're commands, such as `/mcp__mindmap__sort_inbox`. You can also type `@` there to
+pick a map.
 
 - **Only what you share.** AI apps can use maps in the shared folder and maps you have open. Files
   that aren't marked as maps can't be reached.
 - **You keep or discard each change.** Changes to topics wait on the map with a dashed outline, and
   topics to be deleted are crossed out. A bar at the bottom goes through them: **⌥⌘↩** keeps one and
   **⌥⌘⌫** discards it. Nothing is saved until you keep it, and closing the map discards the rest. If
-  you edit a suggested topic, that keeps it. A closed map opens when there's something to decide. If
+  you edit a suggested topic, that keeps it. Click the count, such as "1 of 4", for a list of
+  everything that's waiting, grouped by request. A closed map opens when there's something to decide. If
   opening maps is turned off, closed maps can't be changed.
 - **Ask me first** covers creating maps and moving them to the Trash. It can be always, before
   deleting (the usual setting), or never. If you turn off keeping and discarding in Settings, it
   covers changes to topics too, and they're made right away. If you
-  don't answer in two minutes, the answer is no.
+  don't answer in 50 seconds, the answer is no.
+- **The AI app hears what you decided.** Choose **More ▸ Discard and Say Why…** to tell it the reason.
+- **Private topics stay private.** Tag a topic `#private` and AI apps can't see it or anything under
+  it. To hide a whole map, tag its center or add `ai: false` to the lines at the top of the file.
+- **Your own instructions.** Type them in Settings and every AI app gets them when it connects.
+- **You can see it later.** Version History says which AI app changed a version.
 - **You can undo it.** Anything you keep is one undo step.
 - **Nothing is overwritten by accident.** A change is refused if the map is different from what the
   AI app last read.
@@ -403,6 +420,9 @@ swift test               # run the tests (needs Xcode)
 | `Capture.swift` | Adding a thought from any app |
 | `MapStore.swift`, `OpenMaps.swift` | Safe changes to closed and open maps from outside the editor |
 | `AIAccess.swift`, `AITools.swift` | What AI apps may do, and the tools they get |
+| `TopicFilter.swift` | Finds topics by words, tags and tasks |
+| `ReviewLog.swift` | What you decided about AI changes, for AI apps and Version History |
+| `AIPrompts.swift`, `AISetup.swift`, `Skill/` | Ready-made requests, connecting AI apps, and the skill |
 | `MCPSession.swift`, `AIServer.swift` | The MCP protocol, the private socket, the permission box and the settings |
 | `Sources/mindmap-mcp/` | The small program AI apps start. It passes messages to the app |
 | `VersionHistory.swift` | Browsing and restoring earlier versions |
