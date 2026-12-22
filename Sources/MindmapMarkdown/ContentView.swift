@@ -9,6 +9,8 @@ struct ContentView: View {
 
     @AppStorage("theme") private var themeID = ThemeLibrary.defaultID
     @AppStorage("layoutStyle") private var styleRaw = LayoutStyle.balanced.rawValue
+    @AppStorage("outlineBeside") private var outlineBeside = false
+    @AppStorage("outlineWidth") private var outlineWidth = 360.0
     @AppStorage("showHints") private var showHints = true
     @AppStorage("nameFileAfterRoot") private var nameFileAfterRoot = true
     @AppStorage("autoHideToolbar") private var autoHideToolbar = true
@@ -29,7 +31,17 @@ struct ContentView: View {
     private var theme: Theme { Theme(ThemeLibrary.named(themeID), dark: colorScheme == .dark) }
     private var style: LayoutStyle { LayoutStyle(rawValue: styleRaw) ?? .balanced }
     private var root: MindNode { document.root }
-    private func currentLayout() -> MindLayout { MindLayout(root: drawn, style: style, look: theme.look, counting: ui.hidesOthers ? shown.arranged : nil) }
+
+    /// Next to the outline view itself, a second outline would say nothing new.
+    private var showsOutline: Bool { outlineBeside && style != .outline }
+    /// The part of the window that was used last. Keys and zooming are for that one.
+    private var pane: EditorUIState.Pane { showsOutline ? ui.pane : .map }
+    private var paneStyle: LayoutStyle { pane == .outline ? .outline : style }
+    private func currentLayout() -> MindLayout { layout(of: pane) }
+    private func layout(of pane: EditorUIState.Pane) -> MindLayout {
+        MindLayout(root: drawn, style: pane == .outline ? .outline : style, look: theme.look, counting: ui.hidesOthers ? shown.arranged : nil,
+                   beside: pane == .outline ? ui.viewports[.outline]?.width ?? outlineWidth : nil)
+    }
 
     /// The map with the changes AI apps suggest. Reading for the screen uses this. Changing and
     /// saving use `root`.
@@ -68,7 +80,7 @@ struct ContentView: View {
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
-            map
+            panes
         }
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
@@ -111,6 +123,11 @@ struct ContentView: View {
             if !ui.marked.isEmpty { ui.marked = [] }
             if let id = ui.selection, let s = document.review.about(id) { ui.reviewing = s.id }
         }
+        .onChange(of: showsOutline) { _, shows in
+            guard !shows else { return }
+            ui.pane = .map
+            ui.editingPane = .map
+        }
         .onChange(of: ui.revealRequest) { _, id in
             guard let id else { return }
             ui.revealRequest = nil
@@ -137,7 +154,11 @@ struct ContentView: View {
                 AIChangeLog.shared.record(file, client: client, count: count)
             }
         }
-        .onDisappear { commitNote(); ui.commitNote = nil; endPresentation() }
+        .onDisappear {
+            commitNote(); ui.commitNote = nil; endPresentation()
+            NotificationCenter.default.post(name: OpenMaps.changed, object: nil)
+        }
+        .onChange(of: root) { _, _ in NotificationCenter.default.post(name: OpenMaps.changed, object: nil) }
         .background(WindowReader { window in
             ui.window = window
             if let window {
@@ -170,50 +191,19 @@ struct ContentView: View {
         }
     }
 
-    private var map: some View {
-        let layout = currentLayout()
-        return GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical]) {
-                    mapStack(layout)
-                        .frame(width: layout.size.width * ui.zoom, height: layout.size.height * ui.zoom,
-                               alignment: .topLeading)
-                        .overlay(alignment: .topLeading) { scrollAnchors(layout) }
-                        .frame(minWidth: geo.size.width, minHeight: geo.size.height)
-                        .background {
-                            Color.clear.contentShape(Rectangle()).onTapGesture {
-                                ui.selection = nil
-                                canvasFocused = true
-                            }
-                        }
-                }
-                .scrollIndicators(.automatic)
-                .onAppear {
-                    ui.viewport = geo.size
-                    ui.selection = root.id
-                    canvasFocused = true
-                    DispatchQueue.main.async { proxy.scrollTo(anchorID(root.id), anchor: .center) }
-                }
-                .onChange(of: geo.size) { _, size in
-                    ui.viewport = size
-                    // Opening a side panel must not push the selected topic out of view.
-                    // Wait for the scroll view to take its new size, or it scrolls to the old place.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        if let id = ui.selection { proxy.scrollTo(anchorID(id), anchor: .center) }
-                    }
-                }
-                // Keep the rename box on screen while it grows.
-                .onChange(of: ui.editText) { _, _ in
-                    if ui.editing != nil { proxy.scrollTo(editorAnchorID) }
-                }
-                .onChange(of: ui.editing) { _, id in
-                    if id != nil { DispatchQueue.main.async { proxy.scrollTo(editorAnchorID) } }
-                }
-                .onChange(of: ui.selection) { _, id in
-                    guard let id, ui.drag == nil else { return }
-                    withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(anchorID(id)) }
+    /// The map, and the outline next to it when that's on. Both show the same selection.
+    private var panes: some View {
+        GeometryReader { geo in
+            // The map keeps some room, however wide the outline was in a bigger window.
+            let width = min(max(outlineWidth, 220), max(geo.size.width - 260, 220))
+            HStack(spacing: 0) {
+                scroller(.map)
+                if showsOutline {
+                    outlineEdge(width, of: geo.size.width)
+                    scroller(.outline).frame(width: width)
                 }
             }
+            .coordinateSpace(name: "panes")
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
@@ -233,32 +223,117 @@ struct ContentView: View {
         .onCommand(#selector(NSText.cut(_:))) { cutTopics() }
         .onCommand(#selector(NSText.paste(_:))) { pasteTopics() }
         .onCommand(#selector(NSResponder.selectAll(_:))) { selectAll() }
-        .simultaneousGesture(
-            MagnifyGesture()
-                .onChanged { value in
-                    if ui.pinchBase == nil { ui.pinchBase = ui.zoom }
-                    ui.zoom = clampZoom(ui.pinchBase! * value.magnification)
-                }
-                .onEnded { _ in ui.pinchBase = nil })
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: root)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: styleRaw)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: bright)
     }
 
+    /// The line between the map and the outline. Drag it to change how wide the outline is.
+    private func outlineEdge(_ width: CGFloat, of total: CGFloat) -> some View {
+        func set(_ new: CGFloat) { outlineWidth = min(max(new, 220), max(total - 260, 220)) }
+        return Rectangle().fill(theme.line).frame(width: 1)
+            .overlay {
+                Color.clear.frame(width: 11).contentShape(Rectangle())
+                    .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("panes")).onChanged { set(total - $0.location.x) })
+            }
+            .zIndex(1)
+            .accessibilityElement()
+            .accessibilityLabel("Outline width")
+            .accessibilityValue("\(Int(width))")
+            .accessibilityAdjustableAction { set(width + ($0 == .increment ? 40 : -40)) }
+    }
+
+    private func toggleOutline() {
+        if showsOutline { outlineBeside = false; canvasFocused = true; return }
+        if style == .outline { styleRaw = LayoutStyle.balanced.rawValue }
+        outlineBeside = true
+    }
+
+    private func scroller(_ pane: EditorUIState.Pane) -> some View {
+        let layout = layout(of: pane), zoom = ui.zooms[pane] ?? 1
+        return GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView([.horizontal, .vertical]) {
+                    mapStack(layout, pane)
+                        .frame(width: layout.size.width * zoom, height: layout.size.height * zoom,
+                               alignment: .topLeading)
+                        .background {
+                            GeometryReader { g in
+                                Color.clear.onChange(of: g.frame(in: .named(pane)).origin, initial: true) { _, at in ui.origins[pane] = at }
+                            }
+                        }
+                        .overlay(alignment: .topLeading) { scrollAnchors(layout, pane) }
+                        .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: pane == .outline ? .topLeading : .center)
+                        .background {
+                            Color.clear.contentShape(Rectangle()).onTapGesture {
+                                ui.pane = pane
+                                ui.selection = nil
+                                canvasFocused = true
+                            }
+                        }
+                }
+                .scrollIndicators(.automatic)
+                .coordinateSpace(name: pane)
+                .onAppear {
+                    ui.viewports[pane] = geo.size
+                    if pane == .outline {
+                        DispatchQueue.main.async { if let id = ui.selection { proxy.scrollTo(anchorID(id)) } }
+                        return
+                    }
+                    ui.selection = root.id
+                    canvasFocused = true
+                    DispatchQueue.main.async { proxy.scrollTo(anchorID(root.id), anchor: .center) }
+                }
+                .onChange(of: geo.size) { _, size in
+                    ui.viewports[pane] = size
+                    // Opening a side panel must not push the selected topic out of view.
+                    // Wait for the scroll view to take its new size, or it scrolls to the old place.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        if let id = ui.selection { proxy.scrollTo(anchorID(id), anchor: pane == .outline ? nil : .center) }
+                    }
+                }
+                // Keep the rename box on screen while it grows.
+                .onChange(of: ui.editText) { _, _ in
+                    if ui.editing != nil, ui.editingPane == pane { proxy.scrollTo(editorAnchorID) }
+                }
+                .onChange(of: ui.editing) { _, id in
+                    if id != nil, ui.editingPane == pane { DispatchQueue.main.async { proxy.scrollTo(editorAnchorID) } }
+                }
+                .onChange(of: ui.selection) { _, id in
+                    guard let id, ui.drag == nil else { return }
+                    withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(anchorID(id)) }
+                }
+            }
+        }
+        .clipped()
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    if ui.pinchBase == nil { ui.pinchBase = zoom }
+                    ui.pane = pane
+                    ui.zooms[pane] = clampZoom(ui.pinchBase! * value.magnification)
+                }
+                .onEnded { _ in ui.pinchBase = nil })
+    }
+
     // MARK: Map
 
-    private func mapStack(_ layout: MindLayout) -> some View {
-        ZStack(alignment: .topLeading) {
-            MapCanvas(layout: layout, theme: theme, selection: ui.selection, alsoSelected: ui.extra, editing: ui.editing,
-                      dropTarget: ui.dropTarget, slot: ui.slot.flatMap { slotLine($0, layout) }, drag: ui.drag, actions: actions(layout), bright: bright, tints: tints,
+    private func mapStack(_ layout: MindLayout, _ pane: EditorUIState.Pane) -> some View {
+        // Something being dragged moves only where it was picked up.
+        let isActive = pane == self.pane
+        return ZStack(alignment: .topLeading) {
+            MapCanvas(layout: layout, theme: theme, selection: ui.selection, alsoSelected: ui.extra, editing: ui.editingPane == pane ? ui.editing : nil,
+                      dropTarget: isActive ? ui.dropTarget : nil, slot: isActive ? ui.slot.flatMap { slotLine($0, layout) } : nil, drag: isActive ? ui.drag : nil,
+                      actions: actions(layout, pane), bright: bright, tints: tints,
                       marks: document.review.marks.merging(ui.marked.map { ($0, .changed) }) { a, _ in a })
-            if let id = ui.editing, let node = layout[id] {
-                editor(for: node)
+            if let id = ui.editing, ui.editingPane == pane, let node = layout[id] {
+                editor(for: node, layout)
             }
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .contentShape(Rectangle())
-        .onTapGesture { ui.selection = nil; canvasFocused = true }
+        .onTapGesture { ui.pane = pane; ui.selection = nil; canvasFocused = true }
         .dropDestination(for: String.self) { ids, point in
             guard let id = ids.first.flatMap(UUID.init), shown.inbox.contains(where: { $0.id == id }) else { return false }
             let hit = layout.nodes.first { $0.frame.insetBy(dx: -8, dy: -8).contains(point) }
@@ -266,30 +341,25 @@ struct ContentView: View {
             return true
         }
         .coordinateSpace(name: "map")
-        .scaleEffect(ui.zoom, anchor: .topLeading)
+        .scaleEffect(ui.zooms[pane] ?? 1, anchor: .topLeading)
         .environment(\.colorScheme, theme.isDark ? .dark : .light)   // editor matches the canvas
     }
 
     /// Invisible views at *scaled* positions so ScrollViewReader can keep the selection on screen.
-    private func scrollAnchors(_ layout: MindLayout) -> some View {
-        ZStack(alignment: .topLeading) {
+    private func scrollAnchors(_ layout: MindLayout, _ pane: EditorUIState.Pane) -> some View {
+        let zoom = ui.zooms[pane] ?? 1
+        func scaled(_ r: CGRect) -> CGRect { CGRect(x: r.minX * zoom, y: r.minY * zoom, width: r.width * zoom, height: r.height * zoom) }
+        // `position` would make every anchor as big as the map, and scrolling to it would do nothing.
+        return PlacedLayout {
             ForEach(layout.nodes) { n in
-                Color.clear
-                    .frame(width: n.frame.width * ui.zoom + 60, height: n.frame.height * ui.zoom + 60)
-                    .id(anchorID(n.id))
-                    .position(x: n.frame.midX * ui.zoom, y: n.frame.midY * ui.zoom)
+                Color.clear.id(anchorID(n.id)).layoutValue(key: PlacedLayout.Place.self, value: scaled(n.frame).insetBy(dx: -30, dy: -30))
+            }
+            if let id = ui.editing, ui.editingPane == pane, let node = layout[id] {
+                let f = editorGeometry(for: node, layout).frame.insetBy(dx: -24, dy: -24)
+                Color.clear.id(editorAnchorID).layoutValue(key: PlacedLayout.Place.self, value: scaled(f))
             }
         }
-        .overlay(alignment: .topLeading) {
-            if let id = ui.editing, let node = layout[id] {
-                let f = editorGeometry(for: node).frame.insetBy(dx: -24, dy: -24)
-                Color.clear
-                    .frame(width: f.width * ui.zoom, height: f.height * ui.zoom)
-                    .id(editorAnchorID)
-                    .position(x: f.midX * ui.zoom, y: f.midY * ui.zoom)
-            }
-        }
-        .frame(width: layout.size.width * ui.zoom, height: layout.size.height * ui.zoom, alignment: .topLeading)
+        .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
         .allowsHitTesting(false)
     }
 
@@ -298,9 +368,9 @@ struct ContentView: View {
 
     /// The rename box wraps at the same width the topic wraps at once committed, and grows
     /// downward line by line instead of running sideways off the canvas.
-    private func editorGeometry(for node: LaidOutNode) -> (frame: CGRect, field: CGSize) {
+    private func editorGeometry(for node: LaidOutNode, _ layout: MindLayout) -> (frame: CGRect, field: CGSize) {
         let natural = TextMeasure.size(ui.editText, font: theme.look.font(node.depth), maxWidth: 4000).width
-        let wrapWidth = max(min(natural, currentLayout().maxTextWidth), 90)
+        let wrapWidth = max(min(natural, layout.maxTextWidth), 90)
         let textHeight = TextMeasure.size(ui.editText.isEmpty ? "Ag" : ui.editText,
                                           font: theme.look.font(node.depth), maxWidth: wrapWidth).height
         let field = CGSize(width: wrapWidth + 8,          // + NSTextField's line-fragment padding
@@ -312,8 +382,8 @@ struct ContentView: View {
         return (CGRect(x: x, y: node.frame.midY - height / 2, width: width, height: height), field)
     }
 
-    private func editor(for node: LaidOutNode) -> some View {
-        let g = editorGeometry(for: node)
+    private func editor(for node: LaidOutNode, _ layout: MindLayout) -> some View {
+        let g = editorGeometry(for: node, layout)
         return EditorField(text: $ui.editText, font: theme.look.font(node.depth),
                            alignment: node.depth <= 1 ? .center : .left,
                            selectAll: ui.editSelectAll, onFinish: finishEditing)
@@ -328,20 +398,24 @@ struct ContentView: View {
             .id(node.id)   // fresh field (and focus) per edited node
     }
 
-    private func actions(_ layout: MindLayout) -> MapActions {
-        MapActions(
+    private func actions(_ layout: MindLayout, _ pane: EditorUIState.Pane) -> MapActions {
+        func use() { if ui.pane != pane { ui.pane = pane } }
+        return MapActions(
             select: { id in
+                use()
                 if ui.connectFrom != nil { connect(to: id) } else { pick(id, NSEvent.modifierFlags, in: layout) }
                 canvasFocused = true
             },
-            edit: { id in startEditing(id) },
-            toggleFold: { id in ui.selection = id; toggleFold(id); canvasFocused = true },
-            toggleDone: { id in toggleDone(id); canvasFocused = true },
-            openNote: { id in ui.selection = id; editNote() },
+            edit: { id in use(); startEditing(id) },
+            toggleFold: { id in use(); ui.selection = id; toggleFold(id); canvasFocused = true },
+            toggleDone: { id in use(); toggleDone(id); canvasFocused = true },
+            openNote: { id in use(); ui.selection = id; editNote() },
             openLink: follow,
-            menu: chosen,
+            menu: { id, choice in use(); chosen(id, choice) },
             dragChanged: { id, offset, location in
+                use()
                 ui.drag = DragState(id: id, offset: offset)
+                guard isVisible(location, in: pane) else { ui.slot = nil; ui.dropTarget = nil; return }
                 if layout.style == .board {
                     ui.slot = boardSlot(at: location, dragging: id, layout)
                     return
@@ -349,14 +423,15 @@ struct ContentView: View {
                 ui.dropTarget = dropCandidate(at: location, dragging: id, layout: layout)
             },
             dragEnded: { id, location in
+                let isVisible = isVisible(location, in: pane)
                 if layout.style == .board {
-                    if let slot = boardSlot(at: location, dragging: id, layout) { drop(id, in: slot) }
+                    if isVisible, let slot = boardSlot(at: location, dragging: id, layout) { drop(id, in: slot) }
                     ui.drag = nil
                     ui.slot = nil
                     ui.selection = id
                     return
                 }
-                if let target = dropCandidate(at: location, dragging: id, layout: layout) {
+                if isVisible, let target = dropCandidate(at: location, dragging: id, layout: layout) {
                     let ids = picked.contains(id) ? picked : [id]
                     document.adopt(ids + [target], undo: undoManager)
                     document.apply(ids.count == 1 ? "Move Topic" : "Move Topics", undo: undoManager) { map in
@@ -367,6 +442,14 @@ struct ContentView: View {
                 ui.dropTarget = nil
                 ui.selection = id
             })
+    }
+
+    /// Whether a place on the map can be seen. Next to the outline, a topic let go of outside its
+    /// own side must not land on one that's scrolled out of view there.
+    private func isVisible(_ p: CGPoint, in pane: EditorUIState.Pane) -> Bool {
+        guard showsOutline, let origin = ui.origins[pane], let size = ui.viewports[pane] else { return true }
+        let zoom = ui.zooms[pane] ?? 1
+        return CGRect(origin: .zero, size: size).contains(CGPoint(x: origin.x + p.x * zoom, y: origin.y + p.y * zoom))
     }
 
     /// Something from the right-click menu. On one of several selected topics it's for all of
@@ -445,6 +528,7 @@ struct ContentView: View {
         ui.editSelectAll = text == nil
         ui.editIsNew = isNew
         ui.rootWithNew = isNew ? root : nil
+        ui.editingPane = pane
         ui.editing = id
         canvasFocused = false          // hand first responder to the text field
     }
@@ -620,14 +704,15 @@ struct ContentView: View {
         removePicked(picked.count == 1 ? "Cut Topic" : "Cut Topics")
     }
 
-    private func pasteTopics() {
+    private func pasteTopics() { paste(TopicClipboard.read()) }
+
+    private func paste(_ topics: [MindNode], as name: String? = nil) {
         guard ui.editing == nil else { return }
-        let topics = TopicClipboard.read()
         guard !topics.isEmpty else { NSSound.beep(); return }
         let parent = ui.selection.flatMap { shown.find($0)?.id } ?? root.id
         own(parent)
         let new = root.copies(of: topics)
-        document.apply(new.count == 1 ? "Paste Topic" : "Paste Topics", undo: undoManager) { map in
+        document.apply(name ?? (new.count == 1 ? "Paste Topic" : "Paste Topics"), undo: undoManager) { map in
             map.update(parent) { $0.collapsed = false; $0.children += new }
         }
         selectNew(new)
@@ -1116,6 +1201,7 @@ struct ContentView: View {
         list += [
             // Copy, Cut and Paste are in the Edit menu, where every app has them.
             MapCommand(title: many ? "Duplicate Topics" : "Duplicate Topic", group: .clipboard, key: key("d"), enabled: topic != nil || many, run: duplicate),
+            MapCommand(title: "Paste as List", group: .clipboard, key: key("v", [.command, .shift]), enabled: ui.editing == nil) { paste(TopicClipboard.readList(), as: "Paste as List") },
             MapCommand(title: "Copy Link to Topic", group: .clipboard, key: key("c", [.command, .control]), enabled: node?.label.isEmpty == false && fileURL != nil) { copyLink(forObsidian: false) },
             MapCommand(title: "Copy Obsidian Link to Topic", group: .clipboard, enabled: node?.label.isEmpty == false && fileURL != nil) { copyLink(forObsidian: true) },
             MapCommand(title: "Present Map", group: .present, key: key("p", [.command, .option])) { present(from: nil) },
@@ -1125,6 +1211,10 @@ struct ContentView: View {
                 TopicClipboard.write(text: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
             },
             MapCommand(title: "Copy Map as Mermaid", group: .clipboard) { commitNote(); TopicClipboard.write(text: MermaidMap.write(root)) },
+            MapCommand(title: "Tasks in All Maps…", group: .find, key: key("t", [.command, .control]), enabled: fileURL != nil) {
+                commitNote()
+                if let file = fileURL { OpenTasksWindow.shared.show(near: file) }
+            },
             MapCommand(title: "Find…", group: .find, key: key("f")) { openFind(replacing: false) },
             MapCommand(title: "Find and Replace…", group: .find, key: key("f", [.command, .option])) { openFind(replacing: true) },
             MapCommand(title: "Find Next", group: .find, key: key("g"), enabled: ui.find != nil) { findNext(1) },
@@ -1151,6 +1241,7 @@ struct ContentView: View {
         for (i, s) in LayoutStyle.allCases.enumerated() {
             list.append(MapCommand(title: "\(s.label) View", group: .view, key: key(KeyEquivalent(Character("\(i + 1)")))) { styleRaw = s.rawValue })
         }
+        list.append(MapCommand(title: showsOutline ? "Hide Outline Beside Map" : "Show Outline Beside Map", group: .view, key: key("o", [.command, .option]), run: toggleOutline))
         if let s = reviewed {
             list += [
                 MapCommand(title: "Keep Suggestion", group: .review, key: key(.return, [.command, .option])) { keep([s.id]) },
@@ -1260,8 +1351,8 @@ struct ContentView: View {
         case .downArrow where mods.contains(.shift) && !cmd: extend { navigateVertical(1) }; return .handled
         case .upArrow: cmd ? moveSelected(-1) : navigateVertical(-1); return .handled
         case .downArrow: cmd ? moveSelected(1) : navigateVertical(1); return .handled
-        case .leftArrow: cmd && style == .board ? moveAcross(-1) : navigateHorizontal(-1); return .handled
-        case .rightArrow: cmd && style == .board ? moveAcross(1) : navigateHorizontal(1); return .handled
+        case .leftArrow: cmd && paneStyle == .board ? moveAcross(-1) : navigateHorizontal(-1); return .handled
+        case .rightArrow: cmd && paneStyle == .board ? moveAcross(1) : navigateHorizontal(1); return .handled
         default: break
         }
 
@@ -1292,7 +1383,7 @@ struct ContentView: View {
     private func navigateHorizontal(_ dir: CGFloat) {
         let layout = currentLayout()
         guard let cur = layout[ui.selection] else { ui.selection = root.id; return }
-        if style.isColumns {
+        if paneStyle.isColumns {
             if dir > 0, cur.hiddenCount > 0 { toggleFold(cur.id) }
             if let next = currentLayout().neighbor(of: cur.id, dir > 0 ? .right : .left) { ui.selection = next }
             return
@@ -1316,7 +1407,7 @@ struct ContentView: View {
     private func navigateVertical(_ dir: CGFloat) {
         let layout = currentLayout()
         guard let cur = layout[ui.selection] else { ui.selection = root.id; return }
-        if style.isColumns {
+        if paneStyle.isColumns {
             if let next = layout.neighbor(of: cur.id, dir > 0 ? .down : .up) { ui.selection = next }
             return
         }
@@ -1429,6 +1520,7 @@ struct ContentView: View {
                     ForEach(LayoutStyle.allCases) { s in Label(s.label, systemImage: s.icon).tag(s.rawValue) }
                 }
                 .pickerStyle(.inline)
+                Toggle("Outline Beside Map", isOn: Binding(get: { showsOutline }, set: { if $0 != showsOutline { toggleOutline() } }))
                 Divider()
                 Toggle("Name File After Central Topic", isOn: $nameFileAfterRoot)
                 Toggle("Auto-hide Toolbar", isOn: $autoHideToolbar)
@@ -1474,6 +1566,19 @@ struct ContentView: View {
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .background(RoundedRectangle(cornerRadius: 4).fill(.quaternary))
             Text(what).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Puts each view at the place it asks for.
+private struct PlacedLayout: Layout {
+    struct Place: LayoutValueKey { static let defaultValue = CGRect.zero }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            let place = view[Place.self]
+            view.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: ProposedViewSize(place.size))
         }
     }
 }
@@ -1528,7 +1633,14 @@ final class EditorUIState: ObservableObject {
     @Published var whyDiscard: String?
     /// The suggestion the review bar shows.
     @Published var reviewing: UUID?
-    @Published var zoom: CGFloat = 1
+    /// The parts of the window that show the map: the map itself, and the outline next to it.
+    enum Pane { case map, outline }
+    /// The one used last.
+    @Published var pane = Pane.map
+    /// The one with the rename box.
+    @Published var editingPane = Pane.map
+    @Published var zooms: [Pane: CGFloat] = [:]
+    var zoom: CGFloat { get { zooms[pane] ?? 1 } set { zooms[pane] = newValue } }
     @Published var pinchBase: CGFloat?
     @Published var drag: DragState?
     @Published var dropTarget: UUID?
@@ -1565,7 +1677,10 @@ final class EditorUIState: ObservableObject {
     @Published var paletteQuery = ""
     @Published var paletteRow = 0
     var didOpen = false
-    @Published var viewport: CGSize = .zero
+    @Published var viewports: [Pane: CGSize] = [:]
+    var viewport: CGSize { viewports[pane] ?? .zero }
+    /// Where the map's corner is in each pane, which changes with scrolling.
+    var origins: [Pane: CGPoint] = [:]
     weak var window: NSWindow?
     let chrome = ChromeAutoHider()
 }

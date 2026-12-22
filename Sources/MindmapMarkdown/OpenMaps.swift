@@ -12,6 +12,7 @@ import AppKit
     static func register(_ document: MindMapDocument, _ window: NSWindow, _ ui: EditorUIState) {
         entries.removeAll { $0.document == nil || $0.window == nil || $0.window === window }
         entries.append(Entry(document: document, window: window, ui: ui))
+        NotificationCenter.default.post(name: changed, object: nil)
     }
 
     private static var all: [Map] {
@@ -23,6 +24,12 @@ import AppKit
     }
 
     static var files: [URL] { all.map(\.file) }
+
+    /// Sent when a map with a window changes, opens or closes.
+    static let changed = Notification.Name("MindmapMarkdown.mapsChanged")
+    nonisolated static func key(_ file: URL) -> URL { file.resolvingSymlinksInPath().standardizedFileURL }
+    /// Open maps as they are now, saved or not.
+    static var roots: [URL: MindNode] { Dictionary(all.map { (key($0.file), $0.document.root) }) { a, _ in a } }
 
     static func find(_ file: URL) -> Map? {
         let wanted = file.resolvingSymlinksInPath().standardizedFileURL

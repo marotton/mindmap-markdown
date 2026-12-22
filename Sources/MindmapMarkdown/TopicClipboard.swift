@@ -22,6 +22,9 @@ enum TopicClipboard {
         if let own = board.string(forType: type) { return MarkdownCodec.parse(own).children }
         return board.string(forType: .string).map(OutlineText.topics) ?? []
     }
+
+    /// The text on the clipboard with each thing it lists as a topic.
+    static func readList() -> [MindNode] { board.string(forType: .string).map(OutlineText.list) ?? [] }
 }
 
 extension MindNode {

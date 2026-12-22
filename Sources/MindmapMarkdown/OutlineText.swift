@@ -102,6 +102,46 @@ enum OutlineText {
         return top.map { $0.node() }
     }
 
+    /// One topic for each thing in a list such as "milk, eggs and rice; bread". Each line is split at
+    /// its tabs, or else its semicolons, or else its commas.
+    static func list(from text: String) -> [MindNode] {
+        text.components(separatedBy: .newlines).flatMap { line -> [MindNode] in
+            var rest = line.replacingOccurrences(of: "\0", with: "").trimmingCharacters(in: .whitespaces), box = ""
+            if let mark = rest.range(of: #"^(?:[-*+•◦▪‣]|\d{1,9}[.)]|#{1,6})\s+"#, options: .regularExpression) { rest.removeSubrange(mark) }
+            // A checkbox in front is for everything on the line.
+            if let mark = rest.range(of: #"^\[[ xX]\]\s+"#, options: .regularExpression) { box = rest[mark].lowercased().hasPrefix("[x") ? "[x] " : "[ ] "; rest.removeSubrange(mark) }
+            var parts = split(rest).map(tidy).filter { !$0.isEmpty }
+            // "a, b, and c"
+            if parts.count > 2, let word = parts.last!.range(of: #"^(?:and|or|&)\s+"#, options: [.regularExpression, .caseInsensitive]) { parts[parts.count - 1].removeSubrange(word) }
+            return parts.map { MindNode(title: box + $0) }
+        }
+    }
+
+    /// Cuts a line at its separators, but not inside brackets or quotes, or in a number such as 1,000.
+    private static func split(_ line: String) -> [String] {
+        let all = Array(line), pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}", "“": "”"]
+        var isInside = [Bool](repeating: false, count: all.count)
+        for (i, c) in all.enumerated() where !isInside[i] {
+            // One without its other half, as in "5\" pipe", is an ordinary character.
+            var end: Int?
+            if c == "\"" { end = all[(i + 1)...].firstIndex(of: "\"") }
+            else if let close = pairs[c] {
+                var depth = 0
+                end = all[i...].firstIndex { if $0 == c { depth += 1 } else if $0 == close { depth -= 1 }; return depth == 0 }
+            }
+            if let end { for j in i...end { isInside[j] = true } }
+        }
+        for marks in ["\t", ";；", ",，、"] {
+            let cuts = all.indices.filter { i in
+                guard marks.contains(all[i]), !isInside[i] else { return false }
+                return !(all[i] == "," && i > 0 && i + 1 < all.count && all[i - 1].isNumber && all[i + 1].isNumber)
+            }
+            guard !cuts.isEmpty else { continue }
+            return zip([-1] + cuts, cuts + [all.count]).map { String(all[($0 + 1)..<$1]) }
+        }
+        return [line]
+    }
+
     /// A title on one line, without the double stars AI apps put around words. Underscores stay,
     /// because they're more often part of a name such as `__init__.py`.
     private static func tidy(_ title: String) -> String {
