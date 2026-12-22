@@ -25,6 +25,16 @@ enum Appearance: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettingsView().tabItem { Label("General", systemImage: "gearshape") }
+            AISettingsView().tabItem { Label("AI Access", systemImage: "sparkles") }
+        }
+        .frame(width: 520, height: 640)
+    }
+}
+
+struct GeneralSettingsView: View {
     @AppStorage("theme") private var themeID = ThemeLibrary.defaultID
     @AppStorage("appearance") private var appearance = Appearance.system
     @AppStorage("layoutStyle") private var style = LayoutStyle.balanced
@@ -81,8 +91,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var warning: String {

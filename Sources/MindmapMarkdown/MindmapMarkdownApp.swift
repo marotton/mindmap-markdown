@@ -25,10 +25,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         (UserDefaults.standard.string(forKey: "appearance").flatMap(Appearance.init) ?? .system).apply()
         CaptureHotKey.shared.update()
+        AIServer.shared.update()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             let docs = NSDocumentController.shared.documents
             guard docs.contains(where: { $0.fileURL != nil }) else { return }
             for doc in docs where doc.fileURL == nil && !doc.isDocumentEdited { doc.close() }
         }
     }
+
+    func applicationWillTerminate(_ notification: Notification) { AIServer.shared.stop() }
 }

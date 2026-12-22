@@ -1,0 +1,320 @@
+import XCTest
+@testable import MindmapMarkdown
+
+@MainActor final class AIAccessTests: XCTestCase {
+    private var folder: URL!
+    private var access = AIAccess()
+    private var asked: [AITools.Question] = []
+    private var allow = true
+    private var opened: [URL] = []
+    private var tools: AITools!
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("ai-" + UUID().uuidString.prefix(8)).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("maps/work"), withIntermediateDirectories: true)
+        access = AIAccess(isEnabled: true, abilities: Set(AIAccess.Ability.allCases), ask: .never, folder: folder.appendingPathComponent("maps"), showsChanges: false)
+        tools = AITools()
+        tools.access = { [unowned self] in access }
+        tools.ask = { [unowned self] in asked.append($0); return allow }
+        tools.openMap = { [unowned self] in opened.append($0) }
+        tools.openFiles = { [] }
+        asked = []; opened = []; allow = true
+        try file("maps/Trip.md", "---\ntype: mindmap\ntags: [x]\n---\n# Trip\n\n## Tokyo\n\ngo in spring\n\n- [ ] Museum #early\n- Shibuya\n\n## Food\n\n- Ramen\n")
+        try file("maps/work/Plan.md", "---\ntype: mindmap\n---\n# Plan\n\n- ship it\n")
+        try file("maps/note.md", "# Just a note\n")
+        try file("secret.md", "---\ntype: mindmap\n---\n# Secret\n")
+    }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: folder) }
+
+    private func file(_ path: String, _ text: String) throws { try text.write(to: folder.appendingPathComponent(path), atomically: true, encoding: .utf8) }
+    private func text(_ path: String) throws -> String { try String(contentsOf: folder.appendingPathComponent(path), encoding: .utf8) }
+
+    @discardableResult private func call(_ name: String, _ arguments: JSON = [:]) async throws -> JSON {
+        try await tools.call(AITools.all.first { $0.name == name }!, arguments, client: "Test")
+    }
+    private func fails(_ name: String, _ arguments: JSON, _ words: String, line: UInt = #line) async {
+        do { let r = try await call(name, arguments); XCTFail("should fail: \(r)", line: line) }
+        catch { let m = (error as? AITools.Problem)?.message ?? error.localizedDescription; XCTAssertTrue(m.contains(words), m, line: line) }
+    }
+    private func revision(_ map: String = "Trip") async throws -> String { try await call("read_map", ["map": map])["revision"] as! String }
+
+    // MARK: What's shared
+
+    func testOnlySharedMapsCanBeReached() async throws {
+        let list = try await call("list_maps")["maps"] as! [JSON]
+        XCTAssertEqual(list.map { $0["map"] as! String }, ["Trip.md", "work/Plan.md"])
+        for name in ["note", "secret", "../secret", "../secret.md", folder.appendingPathComponent("secret.md").path, "/etc/hosts", "maps/../../secret"] {
+            await fails("read_map", ["map": name], "no map called")
+        }
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("maps/link.md"), withDestinationURL: folder.appendingPathComponent("secret.md"))
+        await fails("read_map", ["map": "link"], "no map called")
+        access.folder = nil
+        await fails("read_map", ["map": "Trip"], "no map called")
+        await fails("create_map", ["name": "X"], "shared folder")
+    }
+
+    func testEveryAbilityCanBeTurnedOff() async throws {
+        for ability in AIAccess.Ability.allCases {
+            access.abilities = Set(AIAccess.Ability.allCases).subtracting([ability])
+            for tool in AITools.all where tool.ability == ability {
+                XCTAssertFalse(tools.available.contains { $0.name == tool.name })
+                await fails(tool.name, [:], "turned off")
+            }
+        }
+        access.abilities = Set(AIAccess.Ability.allCases); access.isEnabled = false
+        XCTAssertTrue(tools.available.isEmpty)
+        await fails("list_maps", [:], "turned off")
+    }
+
+    func testSettingsStartSafe() throws {
+        let defaults = UserDefaults(suiteName: "ai-test-\(UUID().uuidString)")!
+        let first = AIAccess.current(defaults)
+        XCTAssertFalse(first.isEnabled); XCTAssertNil(first.folder); XCTAssertEqual(first.ask, .removing)
+        XCTAssertFalse(first.abilities.contains(.delete)); XCTAssertFalse(first.abilities.contains(.trash)); XCTAssertEqual(first.abilities.count, 5)
+        XCTAssertTrue(AIAccess.Ability.allCases.allSatisfy { !first.allows($0) })
+    }
+
+    // MARK: Reading
+
+    func testReading() async throws {
+        let trip = try await call("read_map", ["map": "trip"])
+        let topic = trip["topic"] as! JSON, tokyo = (topic["topics"] as! [JSON])[0]
+        XCTAssertEqual(topic["id"] as? String, "0"); XCTAssertEqual(tokyo["note"] as? String, "go in spring")
+        let museum = (tokyo["topics"] as! [JSON])[0]
+        XCTAssertEqual(museum["id"] as? String, "1.1"); XCTAssertEqual(museum["title"] as? String, "Museum #early"); XCTAssertEqual(museum["done"] as? Bool, false)
+        let shallow = try await call("read_map", ["map": "Trip", "topic": "1", "depth": 1])
+        XCTAssertEqual(((shallow["topic"] as! JSON)["topics"] as! [JSON]).count, 2)
+        let markdown = try await call("read_map", ["map": "Trip", "format": "markdown"])["markdown"] as! String
+        XCTAssertTrue(markdown.contains("## Tokyo"))
+        let found = try await call("search_maps", ["query": "ship"])["matches"] as! [JSON]
+        XCTAssertEqual(found.map { $0["map"] as! String }, ["work/Plan.md"])
+        await fails("read_map", ["map": "Trip", "topic": "9"], "no topic")
+        await fails("read_map", ["mpa": "Trip"], "no “mpa”")
+        await fails("read_map", ["map": "Trip", "topic": 1], "in quotes")
+        await fails("get_view", [:], "No map is open")
+    }
+
+    // MARK: Changing
+
+    func testAddEditMoveDelete() async throws {
+        let added = try await call("add_topics", ["map": "Trip", "revision": revision(), "parent": "2", "position": 1, "topics": [
+            "Sushi", ["title": "Curry\nhouse", "note": "- closed Monday", "done": false, "topics": [["title": "Book", "done": true]]] as JSON]])
+        XCTAssertEqual((added["changed"] as! [JSON]).map { $0["id"] as! String }, ["2.1", "2.2"])
+        var saved = try text("maps/Trip.md")
+        XCTAssertTrue(saved.contains("- Sushi\n- [ ] Curry house\n\n  \\- closed Monday\n\n  - [x] Book\n- Ramen"), saved)
+        XCTAssertTrue(saved.contains("tags: [x]"))
+
+        var now = added["revision"] as! String
+        let edited = try await call("edit_topic", ["map": "Trip", "revision": now, "topic": "1.1", "title": "Ghibli Museum", "task": "done"])
+        now = edited["revision"] as! String
+        XCTAssertTrue(try text("maps/Trip.md").contains("- [x] Ghibli Museum\n"))
+        now = try await call("edit_topic", ["map": "Trip", "revision": now, "topic": "1", "note": ""])["revision"] as! String
+        XCTAssertFalse(try text("maps/Trip.md").contains("go in spring"))
+
+        let moved = try await call("move_topic", ["map": "Trip", "revision": now, "topic": "1.2", "parent": "2", "position": 1])
+        XCTAssertEqual((moved["changed"] as! [JSON])[0]["id"] as? String, "2.1")
+        now = moved["revision"] as! String
+        await fails("move_topic", ["map": "Trip", "revision": now, "topic": "2", "parent": "2.1"], "into itself")
+        await fails("move_topic", ["map": "Trip", "revision": now, "topic": "0", "parent": "2"], "center")
+        await fails("delete_topics", ["map": "Trip", "revision": now, "topics": ["0"]], "center")
+        await fails("delete_topics", ["map": "Trip", "revision": now, "topics": ["2.1", "8"]], "no topic")
+
+        now = try await call("delete_topics", ["map": "Trip", "revision": now, "topics": ["2", "2.1", "1.1"]])["revision"] as! String
+        saved = try text("maps/Trip.md")
+        XCTAssertTrue(saved.hasSuffix("# Trip\n\n- Tokyo\n"), saved)
+        let after = try await revision(); XCTAssertEqual(now, after)
+        XCTAssertTrue(asked.isEmpty); XCTAssertTrue(opened.isEmpty)
+    }
+
+    func testAnOldRevisionIsRefused() async throws {
+        let old = try await revision()
+        try await call("add_topics", ["map": "Trip", "revision": old, "parent": "0", "topics": ["New"]])
+        let saved = try text("maps/Trip.md")
+        for (tool, more) in [("add_topics", ["parent": "0", "topics": ["Again"]]), ("delete_topics", ["topics": ["1"]]), ("edit_topic", ["topic": "1", "title": "x"])] as [(String, JSON)] {
+            await fails(tool, more.merging(["map": "Trip", "revision": old]) { $1 }, "changed since")
+        }
+        await fails("add_topics", ["map": "Trip", "parent": "0", "topics": ["x"]], "“revision” is missing")
+        XCTAssertEqual(try text("maps/Trip.md"), saved)
+    }
+
+    func testAskingFirst() async throws {
+        access.ask = .removing
+        var now = try await call("add_topics", ["map": "Trip", "revision": revision(), "parent": "0", "topics": ["A"]])["revision"] as! String
+        XCTAssertTrue(asked.isEmpty)
+        allow = false
+        let saved = try text("maps/Trip.md")
+        await fails("delete_topics", ["map": "Trip", "revision": now, "topics": ["1"]], "didn't allow")
+        XCTAssertEqual(asked.last?.summary, "delete 3 topics in “Trip”"); XCTAssertEqual(asked.last?.details, ["Tokyo, and 2 topics under it"])
+        await fails("trash_map", ["map": "work/Plan"], "didn't allow")
+        XCTAssertEqual(try text("maps/Trip.md"), saved); XCTAssertNoThrow(try text("maps/work/Plan.md"))
+        // A change that can't be made isn't asked about.
+        let count = asked.count
+        await fails("delete_topics", ["map": "Trip", "revision": now, "topics": ["99"]], "no topic")
+        XCTAssertEqual(asked.count, count)
+        access.ask = .always; allow = true
+        now = try await call("edit_topic", ["map": "Trip", "revision": now, "topic": "2", "title": "Eat"])["revision"] as! String
+        XCTAssertEqual(asked.last?.summary, "change “Food” in “Trip”")
+        // Turned off, or changed by someone else, while the question was open.
+        tools.ask = { [unowned self] _ in access.abilities.remove(.edit); return true }
+        await fails("edit_topic", ["map": "Trip", "revision": now, "topic": "2", "title": "No"], "turned off")
+        access.abilities.insert(.edit)
+        tools.ask = { [unowned self] _ in try? MapStore.update(folder.appendingPathComponent("maps/Trip.md")) { $0.children[0].title = "Osaka" }; return true }
+        await fails("edit_topic", ["map": "Trip", "revision": now, "topic": "2", "title": "No"], "changed since")
+        XCTAssertFalse(try text("maps/Trip.md").contains("No"))
+    }
+
+    // MARK: Files
+
+    func testCreatingAndTrashingMaps() async throws {
+        let made = try await call("create_map", ["name": "Garage", "folder": "home/new", "note": "n", "topics": ["Bench", ["title": "Lights", "done": false] as JSON], "open": true])
+        XCTAssertEqual(made["map"] as? String, "home/new/Garage.md")
+        XCTAssertTrue(try text("maps/home/new/Garage.md").hasSuffix("# Garage\n\nn\n\n- Bench\n- [ ] Lights\n"))
+        XCTAssertEqual(opened.count, 1)
+        let same = try await call("read_map", ["map": "Garage"])["revision"] as! String
+        XCTAssertEqual(same, made["revision"] as? String)
+        let before = try text("maps/Trip.md")
+        await fails("create_map", ["name": "Trip"], "already exists"); XCTAssertEqual(try text("maps/Trip.md"), before)
+        for bad in ["a/b", "../x", ".hidden", "a:b"] { await fails("create_map", ["name": bad], "can't be used") }
+        await fails("create_map", ["name": "x", "folder": "../out"], "can't be used")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("outside"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("maps/door"), withDestinationURL: folder.appendingPathComponent("outside"))
+        await fails("create_map", ["name": "x", "folder": "door"], "isn't shared"); await fails("create_map", ["name": "x", "folder": "door/deep"], "isn't shared")
+
+        await fails("trash_map", [:], "Say which map")
+        tools.openFiles = { [unowned self] in [folder.appendingPathComponent("maps/work/Plan.md")] }
+        await fails("trash_map", ["map": "Plan"], "is open")
+    }
+
+    func testBadInputIsExplained() async throws {
+        let now = try await revision(), base: JSON = ["map": "Trip", "revision": now, "parent": "0"]
+        for (topics, words) in [([] as [Any], "must be a list"), ("x", "must be a list"), ([["note": "n"]], "“title” must be text"), ([" \n "], "is empty"),
+                                ([["title": "a", "color": "red"]], "no “color”"), ([["title": "a", "done": "yes"]], "true or false"), ([5], "must be text"),
+                                (Array(repeating: "x", count: 1001), "1,000"), ([String(repeating: "x", count: 2001)], "too long")] as [(Any, String)] {
+            await fails("add_topics", base.merging(["topics": topics]) { $1 }, words)
+        }
+        await fails("add_topics", base.merging(["topics": ["a"], "position": 0]) { $1 }, "whole number")
+        await fails("edit_topic", ["map": "Trip", "revision": now, "topic": "1"], "Give a new")
+        await fails("edit_topic", ["map": "Trip", "revision": now, "topic": "0", "task": "done"], "center")
+        await fails("open_map", ["map": "Trip", "view": "sideways"], "one of")
+    }
+
+    // MARK: Protocol
+
+    private func session() -> (MCPSession, () -> [JSON]) {
+        final class Sent { var lines: [JSON] = [] }
+        let sent = Sent()
+        let s = MCPSession(tools: tools) { data in
+            XCTAssertEqual(data.last, 10); XCTAssertEqual(data.filter { $0 == 10 }.count, 1, "one line per message")
+            sent.lines.append(try! JSONSerialization.jsonObject(with: data) as! JSON)
+        }
+        return (s, { sent.lines })
+    }
+    private func send(_ s: MCPSession, _ message: JSON) { s.receive(try! JSONSerialization.data(withJSONObject: message)) }
+    private func modern(_ id: Any, _ method: String, _ params: JSON = [:]) -> JSON {
+        ["jsonrpc": "2.0", "id": id, "method": method, "params": params.merging(["_meta": [
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": JSON(),
+            "io.modelcontextprotocol/clientInfo": ["name": "new\nclient", "version": "1"]] as JSON]) { $1 }]
+    }
+
+    func testCurrentProtocol() async throws {
+        let (s, sent) = session()
+        send(s, modern("d", "server/discover"))
+        XCTAssertEqual((sent()[0]["result"] as! JSON)["supportedVersions"] as? [String], ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"])
+        send(s, modern(2, "tools/list"))
+        let list = sent()[1]["result"] as! JSON
+        XCTAssertEqual(list["resultType"] as? String, "complete"); XCTAssertEqual((list["tools"] as! [JSON]).count, AITools.all.count)
+        send(s, modern(3, "tools/call", ["name": "list_maps", "arguments": JSON()]))
+        for _ in 0..<100 where sent().count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        let result = sent()[2]["result"] as! JSON
+        XCTAssertEqual(sent()[2]["id"] as? Int, 3); XCTAssertEqual(result["isError"] as? Bool, false); XCTAssertEqual(result["resultType"] as? String, "complete")
+        XCTAssertNotNil((result["structuredContent"] as! JSON)["maps"]); XCTAssertEqual(s.clientName, "newclient")
+
+        send(s, modern("L", "subscriptions/listen", ["notifications": ["toolsListChanged": true]]))
+        XCTAssertEqual(sent()[3]["method"] as? String, "notifications/subscriptions/acknowledged")
+        s.settingsChanged(); XCTAssertEqual(sent().count, 4, "nothing changed")
+        access.abilities.remove(.add); s.settingsChanged()
+        XCTAssertEqual(sent()[4]["method"] as? String, "notifications/tools/list_changed")
+        XCTAssertEqual(((sent()[4]["params"] as! JSON)["_meta"] as! JSON)["io.modelcontextprotocol/subscriptionId"] as? String, "L")
+        send(s, ["jsonrpc": "2.0", "method": "notifications/cancelled", "params": ["requestId": "L"]])
+        access.abilities.insert(.add); s.settingsChanged(); XCTAssertEqual(sent().count, 5)
+    }
+
+    func testOlderProtocolAndErrors() async throws {
+        let (s, sent) = session()
+        send(s, ["jsonrpc": "2.0", "id": 0, "method": "initialize", "params": ["protocolVersion": "2025-06-18", "capabilities": JSON(), "clientInfo": ["name": "Old"]]])
+        let hello = sent()[0]["result"] as! JSON
+        XCTAssertEqual(hello["protocolVersion"] as? String, "2025-06-18"); XCTAssertEqual((hello["serverInfo"] as! JSON)["name"] as? String, "mindmap-markdown")
+        send(s, ["jsonrpc": "2.0", "method": "notifications/initialized"]); XCTAssertEqual(sent().count, 1)
+        send(s, ["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
+        XCTAssertNil((sent()[1]["result"] as! JSON)["resultType"])
+        access.abilities.remove(.trash); s.settingsChanged()
+        XCTAssertEqual(sent()[2]["method"] as? String, "notifications/tools/list_changed"); XCTAssertNil(sent()[2]["params"])
+        send(s, ["jsonrpc": "2.0", "id": 2, "method": "initialize", "params": ["protocolVersion": "1999-01-01"]])
+        XCTAssertEqual((sent()[3]["result"] as! JSON)["protocolVersion"] as? String, "2025-11-25")
+
+        func code(_ i: Int) -> Int? { (sent()[i]["error"] as? JSON)?["code"] as? Int }
+        s.receive(Data("{oops".utf8)); XCTAssertEqual(code(4), -32700)
+        s.receive(Data("[]".utf8)); XCTAssertEqual(code(5), -32600)
+        send(s, ["jsonrpc": "2.0", "id": 3, "method": "resources/list"]); XCTAssertEqual(code(6), -32601)
+        send(s, ["jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": ["name": "rm_rf"]]); XCTAssertEqual(code(7), -32602)
+        send(s, ["jsonrpc": "2.0", "id": 5, "method": "ping", "params": ["_meta": ["io.modelcontextprotocol/protocolVersion": "1900-01-01"]]])
+        XCTAssertEqual(code(8), -32022)
+        send(s, ["jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": ["name": "read_map", "arguments": ["map": "nope"]]])
+        for _ in 0..<100 where sent().count < 10 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual((sent()[9]["result"] as! JSON)["isError"] as? Bool, true, "a tool's own problem isn't a protocol error")
+    }
+
+    func testCancellingStopsAChange() async throws {
+        let (s, sent) = session(), now = try await revision(), saved = try text("maps/Trip.md")
+        access.ask = .always
+        tools.ask = { _ in try? await Task.sleep(for: .milliseconds(200)); return true }
+        send(s, modern(1, "tools/call", ["name": "add_topics", "arguments": ["map": "Trip", "revision": now, "parent": "0", "topics": ["late"]]]))
+        try await Task.sleep(for: .milliseconds(50))
+        send(s, ["jsonrpc": "2.0", "method": "notifications/cancelled", "params": ["requestId": 1]])
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(try text("maps/Trip.md"), saved); XCTAssertTrue(sent().isEmpty)
+    }
+
+    // MARK: The real helper, over a real socket
+
+    private var helper: URL { Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("mindmap-mcp") }
+
+    private func run(_ arguments: [String], socket: String, input: String = "") async throws -> (status: Int32, out: String, err: String) {
+        let p = Process(), i = Pipe(), o = Pipe(), e = Pipe()
+        p.executableURL = helper; p.arguments = arguments; p.environment = ["MINDMAP_SOCKET": socket]
+        p.standardInput = i; p.standardOutput = o; p.standardError = e
+        try p.run()
+        i.fileHandleForWriting.write(Data(input.utf8)); try i.fileHandleForWriting.close()
+        for _ in 0..<600 where p.isRunning { try await Task.sleep(for: .milliseconds(20)) }
+        if p.isRunning { p.terminate(); XCTFail("the helper didn't finish") }
+        return (p.terminationStatus, String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                String(decoding: e.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
+    func testTheHelperEndToEnd() async throws {
+        let socket = folder.appendingPathComponent("s/ai.sock").path, server = AIServer(path: socket, tools: tools)
+        var r = try await run([], socket: socket, input: #"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"# + "\n")
+        XCTAssertTrue(r.out.contains(#""id":7"#) && r.out.contains("AI Access"), "says why when it's off: \(r.out)")
+        server.update()
+        defer { server.stop() }
+        let mode = try FileManager.default.attributesOfItem(atPath: socket)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+        XCTAssertThrowsError(try SocketListener(path: socket), "a second copy can't take over")
+
+        r = try await run([], socket: socket, input: [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"T","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_maps","arguments":{"query":"shibuya"}}}"#].joined(separator: "\n") + "\n")
+        let lines = r.out.split(separator: "\n")
+        XCTAssertEqual(lines.count, 2, r.out); XCTAssertTrue(lines.last?.contains("Shibuya") ?? false)
+
+        r = try await run(["tools"], socket: socket); XCTAssertEqual(r.status, 0); XCTAssertTrue(r.out.contains("add_topics"))
+        r = try await run(["call", "read_map", #"{"map":"Plan"}"#], socket: socket); XCTAssertEqual(r.status, 0); XCTAssertTrue(r.out.contains("ship it"))
+        r = try await run(["call", "read_map", "-"], socket: socket, input: #"{"map":"none"}"#); XCTAssertEqual(r.status, 1); XCTAssertTrue(r.err.contains("no map called")); XCTAssertEqual(r.out, "")
+        r = try await run(["bogus"], socket: socket); XCTAssertEqual(r.status, 2)
+
+        access.isEnabled = false; server.update()
+        r = try await run(["tools"], socket: socket); XCTAssertEqual(r.status, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: socket))
+    }
+}

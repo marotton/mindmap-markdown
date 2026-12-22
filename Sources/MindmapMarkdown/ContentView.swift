@@ -76,7 +76,12 @@ struct ContentView: View {
                             ui.selection = map.id
                         }, close: { ui.versions = nil })
         }
-        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil }
+        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil; if !ui.marked.isEmpty { ui.marked = [] } }
+        .onChange(of: ui.revealRequest) { _, path in
+            guard let path else { return }
+            ui.revealRequest = nil
+            reveal(path)
+        }
         // An undo or any other change to the note replaces the draft. Storing the draft itself
         // must not, or the line break just typed would disappear.
         .onChange(of: ui.selection.flatMap { root.find($0)?.note }) { _, note in
@@ -89,7 +94,7 @@ struct ContentView: View {
             if let window {
                 ui.chrome.enabled = autoHideToolbar
                 ui.chrome.attach(to: window)
-                OpenMaps.register(document, window)
+                OpenMaps.register(document, window, ui)
             }
             let isNew = NSDocumentController.shared.document(for: window ?? NSWindow())?.fileURL == nil
             if nameFileAfterRoot, isNew {
@@ -184,7 +189,7 @@ struct ContentView: View {
     private func mapStack(_ layout: MindLayout) -> some View {
         ZStack(alignment: .topLeading) {
             MapCanvas(layout: layout, theme: theme, selection: ui.selection, editing: ui.editing,
-                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright)
+                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright, marked: ui.marked)
             if let id = ui.editing, let node = layout[id] {
                 editor(for: node)
             }
@@ -299,6 +304,7 @@ struct ContentView: View {
         ui.editText = text ?? node.label
         ui.editSelectAll = text == nil
         ui.editIsNew = isNew
+        ui.rootWithNew = isNew ? root : nil
         ui.editing = id
         canvasFocused = false          // hand first responder to the text field
     }
@@ -332,7 +338,9 @@ struct ContentView: View {
             var final = root
             write(&final)
             let parent = root.parentID(of: id)
-            if undoManager?.canUndo == true { undoManager?.undo() }
+            // Only when adding it was the last thing that happened. If a capture or an AI app
+            // changed the map meanwhile, undoing would take that back instead.
+            if undoManager?.canUndo == true, root == ui.rootWithNew { undoManager?.undo() }
             if how == .cancel || text.isEmpty {
                 if root.find(id) != nil {   // no undo manager: remove by hand
                     document.apply("Delete Topic", undo: undoManager) { _ = $0.remove(id) }
@@ -869,6 +877,11 @@ final class EditorUIState: ObservableObject {
     @Published var editText = ""
     @Published var editSelectAll = true
     @Published var editIsNew = false
+    var rootWithNew: MindNode?
+    /// Topics an AI app just changed.
+    @Published var marked: Set<UUID> = []
+    /// A topic to select, by its place in the map.
+    @Published var revealRequest: [Int]?
     @Published var zoom: CGFloat = 1
     @Published var pinchBase: CGFloat?
     @Published var drag: DragState?

@@ -31,6 +31,8 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Keyboard first.** Every command is in the command palette (**⌘K**).
 - **Eight themes.** Three of them follow your Mac's light or dark appearance.
 - **Safe with your other notes.** It only opens files marked as mind maps.
+- **AI access, if you want it.** Let AI apps read and change your maps through MCP, with a checkbox for
+  each thing they may do. Off until you turn it on.
 - **Mermaid viewer.** See the charts in any note without changing it.
 - **Import** OPML and FreeMind, and **export** PNG, PDF or OPML.
 
@@ -218,6 +220,43 @@ Colors, icons and pictures aren't brought over.
 and what has changed since. Restoring one brings back its topics and notes, keeps the lines at the
 top of the file as they are now, and can be undone. Versions stay on the Mac that made them.
 
+## AI access
+
+Any AI app that supports [MCP](https://modelcontextprotocol.io) can use your maps: Claude, ChatGPT's
+Codex, LM Studio, Cursor and others.
+
+1. Turn on **Settings ▸ AI Access**, and choose the folder of maps to share.
+2. For Claude Code, click **Copy Command for Claude Code** and paste it in Terminal. For other apps,
+   click **Copy Settings for Other Apps** and add that to the app's MCP settings.
+
+| Checkbox | Tools it allows | At first |
+|---|---|---|
+| Read and search maps | `list_maps`, `read_map`, `search_maps`, `get_view` | On |
+| Open maps and change the view | `open_map` | On |
+| Create maps | `create_map` | On |
+| Add topics | `add_topics` | On |
+| Edit and move topics | `edit_topic`, `move_topic` | On |
+| Delete topics | `delete_topics` | Off |
+| Move maps to the Trash | `trash_map` | Off |
+
+- **Only what you share.** AI apps can use maps in the shared folder and maps you have open. Files
+  that aren't marked as maps can't be reached.
+- **Ask me first** can be before every change, before deleting (the usual setting), or never. If you
+  don't answer in two minutes, the answer is no.
+- **You can undo it.** A change to an open map is one undo step, and the topics it touched get a
+  dashed outline. By default, a map opens when an AI app changes it.
+- **Nothing is overwritten by accident.** A change is refused if the map is different from what the
+  AI app last read.
+- Unless it runs entirely on your Mac, an AI app sends what it reads to the company behind it.
+
+The same tools work as a command, for scripts and for AI apps that prefer one:
+
+```bash
+cd "/Applications/Mindmap Markdown.app/Contents/MacOS"
+./mindmap-mcp tools
+./mindmap-mcp call read_map '{"map": "Trip to Japan"}'
+```
+
 ## The file format
 
 A map is a Markdown file made of headings and bullets, with `type: mindmap` at the top:
@@ -264,7 +303,8 @@ Wherever you choose. They're ordinary `.md` files, so iCloud Drive, Dropbox or a
 all work.
 
 **Is anything uploaded?**
-No. The app doesn't use the network.
+The app doesn't use the network. If you turn on AI access, the AI app you connect may send what it
+reads to the company behind it.
 
 **Can I open an existing note as a map?**
 Yes, if it holds only headings, bullets and paragraphs that can be notes. Add `type: mindmap` to the block at the top first.
@@ -315,12 +355,16 @@ swift test               # run the tests (needs Xcode)
 | `InboxPanel.swift` | The brain dump panel |
 | `NotePanel.swift`, `NoteText.swift` | The note panel, and how notes are saved |
 | `EditorField.swift`, `CommandField.swift` | Text fields that hand special keys to the app |
-| `Preferences.swift` | The Settings window |
+| `Preferences.swift` | The Settings window and its General tab |
 | `Exporter.swift` | PNG, PDF, OPML and printing |
 | `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
 | `MapLibrary.swift` | Finds and searches the other maps |
 | `MapImporter.swift` | Reads OPML and FreeMind |
 | `Capture.swift` | Adding a thought from any app |
+| `MapStore.swift`, `OpenMaps.swift` | Safe changes to closed and open maps from outside the editor |
+| `AIAccess.swift`, `AITools.swift` | What AI apps may do, and the tools they get |
+| `MCPSession.swift`, `AIServer.swift` | The MCP protocol, the private socket, the permission box and the settings |
+| `Sources/mindmap-mcp/` | The small program AI apps start. It passes messages to the app |
 | `VersionHistory.swift` | Browsing and restoring earlier versions |
 | `MermaidCharts.swift`, `MermaidViewer.swift` | Finds charts in a note and draws them |
 | `Mermaid/` | Mermaid 13.0.0, unmodified from npm, with its license |
