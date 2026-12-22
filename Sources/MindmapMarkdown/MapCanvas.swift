@@ -25,8 +25,8 @@ struct MapCanvas: View {
     var actions: MapActions? = nil
     /// Topics to show at full strength while focusing or filtering. `nil` = all of them.
     var bright: Set<UUID>? = nil
-    /// Topics an AI app just changed.
-    var marked: Set<UUID> = []
+    /// Topics an AI app changed, or suggests changing.
+    var marks: [UUID: Review.Mark] = [:]
 
     private func opacity(_ id: UUID) -> Double { bright?.contains(id) == false ? 0.15 : 1 }
 
@@ -44,7 +44,7 @@ struct MapCanvas: View {
             ForEach(layout.nodes) { node in
                 NodeView(node: node, theme: theme,
                          selected: node.id == selection && editing == nil,
-                         isDropTarget: node.id == dropTarget, isMarked: marked.contains(node.id),
+                         isDropTarget: node.id == dropTarget, mark: marks[node.id],
                          hideText: node.id == editing,
                          toggleDone: actions.map { a in { a.toggleDone(node.id) } },
                          openNote: actions.map { a in { a.openNote(node.id) } }, openLink: actions?.openLink)
@@ -203,7 +203,7 @@ struct NodeView: View {
     let theme: Theme
     let selected: Bool
     let isDropTarget: Bool
-    var isMarked = false
+    var mark: Review.Mark? = nil
     let hideText: Bool
     var toggleDone: (() -> Void)? = nil
     var openNote: (() -> Void)? = nil
@@ -220,6 +220,7 @@ struct NodeView: View {
     /// Tags are quieter than the words around them.
     private var text: AttributedString {
         var s = AttributedString(node.label)
+        if mark == .removed { s.strikethroughStyle = .single }
         guard node.depth >= 2 else { return s }
         for range in MindNode.tagRanges(in: node.label) {
             if let r = Range(range, in: s) { s[r].foregroundColor = theme.muted }
@@ -246,7 +247,7 @@ struct NodeView: View {
     private var spoken: String {
         [node.label, node.isDone.map { $0 ? "done" : "to do" },
          node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" },
-         isMarked ? "changed by an AI app" : nil, node.note.isEmpty ? nil : "has a note",
+         mark.map { $0 == .removed ? "suggested for deletion by an AI app" : "changed by an AI app" }, node.note.isEmpty ? nil : "has a note",
          node.links.isEmpty ? nil : "links to " + node.links.map(\.shown).joined(separator: " and ")]
             .compactMap { $0 }.joined(separator: ", ")
     }
@@ -284,7 +285,7 @@ struct NodeView: View {
                     .foregroundStyle(node.depth == 1 ? textColor : theme.muted)
             }
         }
-            .opacity(hideText ? 0 : 1)
+            .opacity(hideText ? 0 : mark == .removed ? 0.5 : 1)
             .frame(width: node.frame.width, height: node.frame.height)
             .background {
                 switch node.depth {
@@ -308,7 +309,7 @@ struct NodeView: View {
                     shape.inset(by: -4).stroke(theme.accent, lineWidth: 2.5)
                 } else if isDropTarget {
                     shape.inset(by: -5).stroke(theme.accent, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                } else if isMarked {
+                } else if mark != nil {
                     shape.inset(by: -3).stroke(theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 }
             }

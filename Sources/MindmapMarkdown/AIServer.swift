@@ -332,6 +332,7 @@ struct AISettingsView: View {
     @AppStorage(AIAccess.folderKey) private var folder = ""
     @AppStorage(AIAccess.showChangesKey) private var showsChanges = true
     @AppStorage(AIAccess.Ability.show.key) private var canShow = true
+    @AppStorage(AIAccess.reviewKey) private var reviews = true
     @ObservedObject private var server = AIServer.shared
 
     var body: some View {
@@ -349,9 +350,15 @@ struct AISettingsView: View {
                 ForEach(AIAccess.Ability.allCases) { AbilityToggle(ability: $0) }
             }
             .disabled(!isEnabled)
-            Section("Changes") {
+            Section {
+                Toggle("Let me keep or discard each change", isOn: $reviews)
                 Picker("Ask me first", selection: $ask) { ForEach(AIAccess.Ask.allCases) { Text($0.label).tag($0) } }
-                Toggle("Open maps when AI apps change them", isOn: $showsChanges).disabled(!canShow)
+                Toggle("Open maps when AI apps change them", isOn: $showsChanges).disabled(!canShow || reviews)
+            } header: {
+                Text("Changes")
+            } footer: {
+                Text(reviews ? "Changes to topics wait on the map until you decide. “Ask me first” covers creating maps and moving them to the Trash."
+                             : "Changes are made right away, after asking if you chose that. You can undo them.")
             }
             .disabled(!isEnabled)
             Section {

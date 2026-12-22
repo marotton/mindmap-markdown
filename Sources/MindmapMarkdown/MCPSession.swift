@@ -128,7 +128,8 @@ typealias JSON = [String: Any]
     Mind maps are Markdown files that the person has open or keeps in one folder. Call read_map before changing a map: it gives \
     each topic an id and the map a revision. Send that revision with every change. Ids shift when topics are added, moved or \
     removed, so use the ids and revision from the latest answer. Titles are short; put longer text in a topic's note. \
-    [[Name]] in a title links to another map. If a change is refused, tell the person why instead of trying another way.
+    [[Name]] in a title links to another map. The person may review your changes: then they show on the map, and in what you read, but aren't in the file until kept. \
+    If a change is refused, tell the person why instead of trying another way.
     """
 
     private static var info: JSON {
