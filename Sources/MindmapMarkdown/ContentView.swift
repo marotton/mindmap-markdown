@@ -568,6 +568,9 @@ struct ContentView: View {
             if how == .cancel || text.isEmpty {
                 if root.find(id) != nil {   // no undo manager: remove by hand
                     document.apply("Delete Topic", undo: undoManager) { _ = $0.remove(id) }
+                } else if let before = ui.rootBeforeNew, root != before {
+                    // Undoing also took back keeping the suggestion it was added to.
+                    document.replace(with: before, actionName: "Keep Suggestion", undo: undoManager)
                 }
                 ui.selection = parent ?? root.id
                 return
@@ -586,17 +589,21 @@ struct ContentView: View {
             showInbox()
             return
         }
+        addTopic { $0.addChild(to: ui.selection ?? $0.id) }
+    }
+
+    private func addTopic(_ add: (inout MindNode) -> UUID?) {
         own(ui.selection)
+        let before = root
         var newID: UUID?
-        document.apply("Add Topic", undo: undoManager) { newID = $0.addChild(to: ui.selection ?? $0.id) }
-        if let newID { startEditing(newID, text: "", isNew: true) }
+        document.apply("Add Topic", undo: undoManager) { newID = add(&$0) }
+        guard let newID else { return }
+        startEditing(newID, text: "", isNew: true)
+        ui.rootBeforeNew = before
     }
 
     private func addSibling() {
-        own(ui.selection)
-        var newID: UUID?
-        document.apply("Add Topic", undo: undoManager) { newID = $0.addSibling(after: ui.selection ?? $0.id) }
-        if let newID { startEditing(newID, text: "", isNew: true) }
+        addTopic { $0.addSibling(after: ui.selection ?? $0.id) }
     }
 
     private func deleteSelected() {
@@ -1315,9 +1322,16 @@ struct ContentView: View {
         }
     }
 
-    /// Selects a topic, unfolding whatever hides it.
+    /// Selects a topic, unfolding whatever hides it. A loose thought isn't on the map, so it's
+    /// marked in its panel instead.
     private func reveal(_ id: UUID) {
         guard let path = shown.indexPath(of: id) else { return }
+        guard shown.arranged.find(id) != nil else {
+            ui.showInbox = true
+            let thought = shown.inbox.first { $0.find(id) != nil } ?? shown.inbox.first
+            DispatchQueue.main.async { ui.foundThought = thought?.id }
+            return
+        }
         let folded = path.indices.map { shown[path: Array(path.prefix($0))] }.filter(\.collapsed)
         if !folded.isEmpty {
             document.apply("Expand", undo: undoManager) { map in folded.forEach { f in map.update(f.id) { $0.collapsed = false } } }
@@ -1625,6 +1639,7 @@ final class EditorUIState: ObservableObject {
     @Published var editSelectAll = true
     @Published var editIsNew = false
     var rootWithNew: MindNode?
+    var rootBeforeNew: MindNode?
     /// Topics an AI app just changed.
     @Published var marked: Set<UUID> = []
     /// A topic to select.

@@ -47,6 +47,74 @@ import XCTest
         return (doc, undo)
     }
 
+    // MARK: Privacy
+
+    func testLinesToPrivateTopicsStayPrivate() async throws {
+        try file("Move", "# Move\n\n- Move house [[#^aaaa22|because we split up]] [[#^bbbb22|soon]]\n- Divorce #private ^aaaa22\n- Pack ^bbbb22\n")
+        for format in ["topics", "markdown", "list", "mermaid", "opml"] {
+            let out = MCPSession.text(try await call("read_map", ["map": "Move", "format": format])); XCTAssertFalse(out.contains("split up") || out.contains("Divorce"), format)
+        }
+        let whole = try await call("read_map", ["map": "Move", "format": "markdown"]); XCTAssertTrue((whole["markdown"] as! String).contains("[[#^bbbb22|soon]]"))
+        let branch = try await call("read_map", ["map": "Move", "format": "markdown", "topic": "1"]); XCTAssertFalse((branch["markdown"] as! String).contains("split up"))
+        XCTAssertFalse(try XCTUnwrap(tools.resource("mindmap://map/Move.md")).contains("split up"))
+    }
+
+    func testPrivateMapsAreNotNamed() async throws {
+        for name in ["Home", "Therapy"] { try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true) }
+        try file("Home/Budget", "# Budget\n\n- a\n"); try file("Therapy/Budget", "# Budget\n\n- b\n", top: "ai: false # keep out\n"); try file("Therapy/Diary", "# D\n", top: "ai: false\n")
+        let found = try await call("read_map", ["map": "budget"]); XCTAssertEqual(found["map"] as? String, "Home/Budget.md")
+        do { _ = try await call("read_map", ["map": "diary"]); XCTFail() } catch { let m = (error as! AITools.Problem).message; XCTAssertTrue(m.contains("“diary”")); XCTAssertFalse(m.contains("Therapy"), m) }
+        access.hidesPrivate = false; await fails("read_map", ["map": "budget"], "Therapy/Budget.md")
+    }
+
+    func testABranchStaysPrivateInItsOwnMap() throws {
+        let here = url("Trip"), id = { (doc: MindMapDocument) in doc.root.children[0].children[0].id }
+        func moved(_ top: String, _ title: String, _ name: String) throws -> String {
+            try file("Source", "# S\n\n## \(title)\n\n- Diagnosis\n  - x\n", top: top)
+            let map = try MapStore.read(url("Source")), doc = MindMapDocument(root: map.root, frontMatter: map.frontMatter)
+            try BranchMover.move(id(doc), in: doc, undo: nil, to: url(name), from: here, library: folder); return try text(name)
+        }
+        XCTAssertTrue(try moved("", "Health #private", "One").contains("\nai: false\n")); XCTAssertTrue(try moved("ai: no\n", "Health", "Two").contains("\nai: false\n"))
+        XCTAssertFalse(try moved("", "Health", "Three").contains("ai:"))
+    }
+
+    // MARK: Files
+
+    func testMapsEndingInMarkdown() async throws {
+        let file = folder.appendingPathComponent("Long.markdown"); try "---\ntype: mindmap\n---\n# Long\n\n- [ ] [[Trip]]\n".write(to: file, atomically: true, encoding: .utf8)
+        for name in ["Long", "long.markdown"] { let map = try await call("read_map", ["map": name]); XCTAssertEqual(map["map"] as? String, "Long.markdown") }
+        let link = TopicLink(file: file, topic: MindNode(title: "x")); XCTAssertEqual(TopicLink(link.url), link)
+        let files = MapLibrary.markdownFiles(in: folder); XCTAssertEqual(files.count, 3)
+        for text in ["[[Long]]", "[[long.markdown]]"] { XCTAssertEqual(MapLink.find(in: text)[0].resolve(from: url("Trip"), in: files)?.lastPathComponent, "Long.markdown") }
+        XCTAssertEqual(MapLink.target(for: file, from: url("Trip"), library: folder, in: files), "Long")
+    }
+
+    func testAChangeToAClosedMapCanBeTakenBack() async throws {
+        access.reviews = false; access.showsChanges = false
+        try "---\ntype: mindmap\n---\n- milk\n".write(to: url("Groceries"), atomically: true, encoding: .utf8)
+        let day = DateComponents(calendar: .init(identifier: .gregorian), year: 2026, month: 3, day: 4, hour: 12).date!
+        try FileManager.default.setAttributes([.creationDate: day], ofItemAtPath: url("Groceries").path)
+        try Capture.add("eggs", toFile: url("Groceries"))
+        let saved = try text("Groceries"); XCTAssertTrue(saved.contains("# Groceries\n") && saved.contains("created: 2026-03-04"), saved)
+        let versions = MapVersion.all(of: url("Groceries")); XCTAssertEqual(versions.count, 1)
+        XCTAssertEqual(versions.first?.load(name: "Groceries")?.children.map(\.title), ["milk"])
+    }
+
+    func testDecisionsAfterARename() async throws {
+        access.reviews = true
+        let (doc, _) = try open("Trip"), rev = try await revision()
+        try await call("edit_topic", ["map": "Trip", "revision": rev, "topic": "1", "title": "Kyoto"]); doc.discard(nil, reason: "no")
+        try FileManager.default.moveItem(at: url("Trip"), to: url("Japan"))
+        let path = url("Japan").path; tools.document = { $0.path == path ? (doc, nil) : nil }
+        var out = try await call("get_decisions", ["map": "Japan"]); XCTAssertEqual((out["decisions"] as! [JSON]).map { $0["reason"] as? String }, ["no"])
+        tools.document = { _ in nil }; tools.fileMoved(from: url("Trip"), to: url("Japan"))
+        out = try await call("get_decisions", ["map": "Japan"]); XCTAssertEqual((out["decisions"] as! [JSON]).count, 1, "also after it closes")
+
+        let log = AIChangeLog(folder.appendingPathComponent("log.json")), then = Date(); log.record(url("Trip"), client: "Claude", count: 2, date: then)
+        log.move(AIChangeLog.key(url("Trip")), to: url("Japan"))
+        for l in [log, AIChangeLog(folder.appendingPathComponent("log.json"))] { XCTAssertEqual(l.summary(url("Japan"), after: .distantPast, through: then.addingTimeInterval(1)), "Claude: 2 changes") }
+    }
+
     // MARK: Finding
 
     func testSearch() async throws {

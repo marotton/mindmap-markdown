@@ -17,6 +17,9 @@ enum MapLibrary {
         return own
     }
 
+    static let endings = ["md", "markdown"]
+    static func isMarkdown(_ file: URL) -> Bool { endings.contains(file.pathExtension.lowercased()) }
+
     /// Markdown files in a folder and below, without hidden folders. Search leaves out files that
     /// iCloud hasn't downloaded, because reading one waits for the network. Links include them,
     /// or a map that exists would look missing.
@@ -25,7 +28,7 @@ enum MapLibrary {
         guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys,
                                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
         var files: [URL] = []
-        for case let url as URL in all where url.pathExtension.lowercased() == "md" {
+        for case let url as URL in all where isMarkdown(url) {
             let values = try? url.resourceValues(forKeys: Set(keys))
             guard values?.isRegularFile == true else { continue }
             if downloadedOnly, let status = values?.ubiquitousItemDownloadingStatus, status == .notDownloaded { continue }

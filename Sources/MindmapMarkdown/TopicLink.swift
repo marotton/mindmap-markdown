@@ -25,7 +25,7 @@ struct TopicLink: Equatable {
         guard url.scheme?.lowercased() == Self.scheme, url.host?.lowercased() == "open",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 } }
-        guard let file = value("file"), file.hasPrefix("/"), file.lowercased().hasSuffix(".md") else { return nil }
+        guard let file = value("file"), file.hasPrefix("/"), MapLibrary.isMarkdown(URL(fileURLWithPath: file)) else { return nil }
         self.file = file
         id = value("id")
         title = value("title")

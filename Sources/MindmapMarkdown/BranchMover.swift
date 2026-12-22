@@ -16,7 +16,11 @@ import Foundation
     static func move(_ id: UUID, in document: MindMapDocument, undo: UndoManager?, to file: URL, from here: URL, library: URL) throws {
         guard let branch = document.root.find(id), id != document.root.id else { return }
         guard !FileManager.default.fileExists(atPath: file.path) else { throw Failure.exists(file.lastPathComponent) }
-        try MapOpener.write(branch.asMap(), to: file)
+        // What kept AI apps away from the branch where it was has to come along.
+        let root = document.root, path = root.indexPath(of: id) ?? []
+        var top = FrontMatter()
+        if document.frontMatter.isPrivate || path.indices.contains(where: { TopicFilter.has(root[path: Array(path.prefix($0))].tags, "private") }) { top.extraLines = ["ai: false"] }
+        try MapOpener.write(branch.asMap(), to: file, frontMatter: top)
         let files = MapLibrary.markdownFiles(in: library, downloadedOnly: false)
         guard let target = MapLink.target(for: file, from: here, library: library, in: files) else {
             try? FileManager.default.removeItem(at: file)         // the one just written

@@ -99,10 +99,13 @@ final class SocketListener: @unchecked Sendable {
         fileprivate var source: DispatchSourceRead?
         fileprivate var pending = Data()
         private let writer = DispatchQueue(label: "mindmap.ai.write")
+        /// Used only on `writer`. The number can belong to another file as soon as it's closed.
+        private var isClosed = false
         fileprivate init(_ fd: Int32) { self.fd = fd }
 
         func send(_ data: Data) {
             writer.async { [self] in
+                guard !isClosed else { return }
                 data.withUnsafeBytes { raw in
                     var sent = 0
                     while sent < raw.count {
@@ -116,7 +119,13 @@ final class SocketListener: @unchecked Sendable {
         }
 
         /// Lets answers that are already queued go out first.
-        fileprivate func finish() { writer.async { [self] in Darwin.close(fd) } }
+        fileprivate func finish() {
+            writer.async { [self] in
+                guard !isClosed else { return }
+                isClosed = true
+                Darwin.close(fd)
+            }
+        }
     }
 
     /// Called on the main thread, in order.
@@ -183,6 +192,7 @@ final class SocketListener: @unchecked Sendable {
         tell { self.onOpen(connection) }
         let source = DispatchSource.makeReadSource(fileDescriptor: client, queue: queue)
         source.setEventHandler { [weak self] in self?.read(connection) }
+        source.setCancelHandler { connection.finish() }        // not before it has stopped reading
         connection.source = source
         source.resume()
     }
@@ -207,7 +217,6 @@ final class SocketListener: @unchecked Sendable {
         connection.source = nil
         connections.removeAll { $0 === connection }
         tell { self.onClose(connection) }
-        connection.finish()
     }
 
     private func tell(_ work: @escaping @MainActor () -> Void) {
@@ -365,7 +374,7 @@ struct AISettingsView: View {
                 Text("Changes")
             } footer: {
                 Text(reviews ? "Changes to topics wait on the map until you decide. “Ask me first” covers creating maps and moving them to the Trash."
-                             : "Changes are made right away, after asking if you chose that. You can undo them.")
+                             : "Changes are made right away, after asking if you chose that. You can undo them, or go back in Version History.")
             }
             .disabled(!isEnabled)
             Section {

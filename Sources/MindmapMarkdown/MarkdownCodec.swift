@@ -17,8 +17,10 @@ struct FrontMatter: Equatable {
     /// `ai: false` or `ai: no` keeps AI apps away from the whole map.
     var isPrivate: Bool {
         extraLines.contains { line in
-            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            return parts.count == 2 && parts[0] == "ai" && ["false", "no", "off"].contains(parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"'")))
+            // A comment can follow the value, and both sides can be in quotes.
+            let parts = line.replacingOccurrences(of: #"\s#.*$"#, with: "", options: .regularExpression)
+                .split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t\"'")).lowercased() }
+            return parts.count == 2 && parts[0] == "ai" && ["false", "no", "off"].contains(parts[1])
         }
     }
 
@@ -38,7 +40,7 @@ struct FrontMatter: Equatable {
     /// the file has no `created:` of its own (maps saved before front matter existed).
     static func parse(_ text: String, fileCreated: Date? = nil) -> FrontMatter {
         var fm = FrontMatter(created: fileCreated ?? Date())
-        let lines = text.components(separatedBy: .newlines)
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return fm }
         var skippingValue = false              // continuation lines of a key we rewrite
         for line in lines.dropFirst() {
@@ -177,8 +179,9 @@ enum MarkdownCodec {
         return String(repeating: "#", count: level) + " " + text + (text.hasSuffix("#") ? " #" : "")
     }
 
+    /// On one line. Reading ends a line at any of these characters, not only at "\n".
     private static func clean(_ s: String) -> String {
-        s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        s.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
     // MARK: Reading
@@ -211,7 +214,7 @@ enum MarkdownCodec {
             return parent + 1
         }
 
-        let lines = text.components(separatedBy: .newlines)
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
         for (n, raw) in lines.enumerated() {
             let line = raw.replacingOccurrences(of: "\t", with: "    ")
             let trimmed = line.trimmingCharacters(in: .whitespaces)

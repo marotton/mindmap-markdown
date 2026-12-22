@@ -61,11 +61,22 @@ final class AIChangeLog {
         changes = (try? JSONDecoder().decode([Change].self, from: Data(contentsOf: store))) ?? []
     }
 
-    private static func key(_ file: URL) -> String { file.resolvingSymlinksInPath().standardizedFileURL.path }
+    static func key(_ file: URL) -> String { file.resolvingSymlinksInPath().standardizedFileURL.path }
 
     func record(_ file: URL, client: String, count: Int, date: Date = Date()) {
         changes.append(Change(file: Self.key(file), client: client, count: count, date: date))
         if changes.count > 1000 { changes.removeFirst(changes.count - 1000) }
+        save()
+    }
+
+    /// A map's file has another name now. `old` is its key from before.
+    func move(_ old: String, to file: URL) {
+        guard changes.contains(where: { $0.file == old }) else { return }
+        changes = changes.map { $0.file == old ? Change(file: Self.key(file), client: $0.client, count: $0.count, date: $0.date) : $0 }
+        save()
+    }
+
+    private func save() {
         do {
             try FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(changes).write(to: store, options: .atomic)

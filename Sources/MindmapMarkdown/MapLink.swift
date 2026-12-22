@@ -26,7 +26,7 @@ struct MapLink: Equatable {
         pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { m in
             guard let whole = Range(m.range, in: text), let name = Range(m.range(at: 1), in: text) else { return nil }
             var target = text[name].trimmingCharacters(in: .whitespaces)
-            if target.lowercased().hasSuffix(".md") { target = String(target.dropLast(3)) }
+            for ending in MapLibrary.endings where target.lowercased().hasSuffix("." + ending) { target = String(target.dropLast(ending.count + 1)); break }
             target = target.split(separator: "/").joined(separator: "/")     // "a//b" and "/a/b" mean "a/b"
             guard !target.isEmpty, !target.split(separator: "/").contains("..") else { return nil }
             let shown = Range(m.range(at: 3), in: text).map { text[$0].trimmingCharacters(in: .whitespaces) } ?? ""
@@ -50,7 +50,7 @@ struct MapLink: Equatable {
         let name = file.deletingPathExtension().lastPathComponent
         let wanted = file.resolvingSymlinksInPath().standardizedFileURL.path, root = library.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         var options = [name]
-        if wanted.hasPrefix(root) { options.append(String(wanted.dropFirst(root.count).dropLast(3))) }
+        if wanted.hasPrefix(root) { options.append(String((wanted as NSString).deletingPathExtension.dropFirst(root.count))) }
         return options.first { option in
             find(in: "[[\(option)]]").first?.resolve(from: map, in: files)?.resolvingSymlinksInPath().standardizedFileURL.path == wanted
         }
@@ -69,10 +69,9 @@ struct MapLink: Equatable {
     /// The file a link points to: next to the current map first, then anywhere in the library.
     /// Like Obsidian, only the name has to match, in any case.
     func resolve(from file: URL?, in files: [URL]) -> URL? {
-        let wanted = target.lowercased() + ".md"
+        let wanted = "/" + target.precomposedStringWithCanonicalMapping.lowercased()
         func matches(_ url: URL) -> Bool {
-            let path = url.path.precomposedStringWithCanonicalMapping.lowercased()
-            return path.hasSuffix("/" + wanted.precomposedStringWithCanonicalMapping)
+            MapLibrary.isMarkdown(url) && url.deletingPathExtension().path.precomposedStringWithCanonicalMapping.lowercased().hasSuffix(wanted)
         }
         let hits = files.filter(matches)
         if let folder = file?.deletingLastPathComponent().standardizedFileURL.path,

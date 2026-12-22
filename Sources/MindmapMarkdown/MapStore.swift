@@ -21,7 +21,20 @@ enum MapStore {
         guard FileManager.default.fileExists(atPath: file.path) else { throw Failure.missing(file.lastPathComponent) }
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { throw Failure.unreadable(file.lastPathComponent) }
         if let problem = MapFileCheck.problem(in: text) { throw MapFileCheck.error(for: problem, fileName: file.lastPathComponent) }
-        return (MarkdownCodec.parse(text), FrontMatter.parse(text))
+        let created = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.creationDate] as? Date
+        return (MarkdownCodec.parse(text, fallbackTitle: file.deletingPathExtension().lastPathComponent), FrontMatter.parse(text, fileCreated: created))
+    }
+
+    /// Keeps the file as it is now for Version History. Without a window there's no undo.
+    private static func keepVersion(of file: URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = folder.appendingPathComponent(file.lastPathComponent)
+            try FileManager.default.copyItem(at: file, to: copy)
+            _ = try NSFileVersion.addOfItem(at: file, withContentsOf: copy)
+        } catch { NSLog("Mindmap Markdown: couldn't keep a version of \(file.lastPathComponent): \(error.localizedDescription)") }
     }
 
     /// Returns the map as saved. If `change` throws, the file isn't touched.
@@ -38,6 +51,7 @@ enum MapStore {
                 try change(&map)
                 map.tidyInbox(previous: before.root)
                 map.tidyConnections(previous: before.root)
+                keepVersion(of: url)
                 try Data(MarkdownCodec.serialize(map, frontMatter: before.frontMatter).utf8).write(to: url, options: .atomic)
                 return map
             }

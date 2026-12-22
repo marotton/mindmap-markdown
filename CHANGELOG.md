@@ -90,6 +90,18 @@ Based on the original version 1.0.4.
 - The Mermaid viewer no longer shows an example inside an indented code block as a chart.
 - The brain dump panel's text box is no longer hidden when the tab bar is showing. The top bar
   also stays visible while the mouse is over the tabs.
+- Titles with unusual line breaks, such as text pasted from Word, no longer make a map that can't be
+  opened again. Files with Windows line endings keep their paragraphs.
+- Files with more than one title, or a list above the title, are refused instead of rearranged.
+- Changes to a map without a window, from capture or AI apps, are kept in Version History and use the
+  file's own name and creation date.
+- Cancelling a new topic under one an AI app suggested no longer removes the suggestion, and a suggested
+  thought is shown in its panel, so the keyboard keeps working.
+- **Privacy with AI apps:** `ai: false` works with a comment after it, a branch moved out of a private
+  place stays private, words on a line to a private topic are left out, and private maps aren't named.
+- AI apps get an answer if the app closes during a request, are recognized after reconnecting, and can
+  see what you decided after a map is renamed.
+- Files ending in `.markdown` work in links, search and the task list, and with AI apps.
 - Selecting a topic that's out of view, with the arrow keys or from search, scrolls to it.
 
 ### Upgrading from the original app

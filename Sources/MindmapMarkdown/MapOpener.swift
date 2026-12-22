@@ -89,9 +89,9 @@ import UniformTypeIdentifiers
 
     /// Never replaces a file that's already there.
     @discardableResult
-    static func write(_ map: MindNode, to file: URL) throws -> URL {
+    static func write(_ map: MindNode, to file: URL, frontMatter: FrontMatter = FrontMatter()) throws -> URL {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(MarkdownCodec.serialize(map).utf8).write(to: file, options: .withoutOverwriting)
+        try Data(MarkdownCodec.serialize(map, frontMatter: frontMatter).utf8).write(to: file, options: .withoutOverwriting)
         return file
     }
 

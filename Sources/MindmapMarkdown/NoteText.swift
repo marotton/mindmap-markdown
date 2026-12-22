@@ -17,7 +17,7 @@ enum NoteText {
 
     /// The lines to save for a note that has been tidied.
     static func save(_ note: String) -> [String] {
-        note.isEmpty ? [] : note.components(separatedBy: "\n").map(escape)
+        note.isEmpty ? [] : note.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).map(escape)
     }
 
     private static let special = try! NSRegularExpression(

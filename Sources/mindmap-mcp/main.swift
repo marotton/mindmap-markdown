@@ -60,36 +60,45 @@ func writeAll(_ fd: Int32, _ data: Data) -> Bool {
     }
 }
 
-let output = NSLock()
-/// Requests that haven't been answered yet.
-var unanswered = 0
-func reply(_ data: Data) {
+typealias Message = [String: Any]
+func parse(_ line: Data) -> Message? { try? JSONSerialization.jsonObject(with: line) as? Message }
+func key(_ id: Any) -> String { id is String ? "s\(id)" : "n\(id)" }
+
+/// Held while something goes out. Take it before `state`, never after.
+let output = NSRecursiveLock()
+func write(_ data: Data) { output.lock(); defer { output.unlock() }; _ = writeAll(STDOUT_FILENO, data) }
+
+let state = NSLock()
+var app: Int32?
+/// Requests that haven't been answered yet, and the connection each went to.
+var unanswered: [String: (id: Any, fd: Int32)] = [:]
+
+/// Passes on what the app sends. An answer nobody waits for is left out: the AI app has been
+/// told something else already, or never asked.
+func pass(_ data: Data) {
     output.lock()
     defer { output.unlock() }
+    var out = Data()
     for line in data.split(separator: 10) {
-        if let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any], message["method"] == nil { unanswered -= 1 }
+        if let message = parse(line), message["method"] == nil, let id = message["id"], !(id is NSNull) {
+            state.lock()
+            let isWanted = unanswered.removeValue(forKey: key(id)) != nil
+            state.unlock()
+            if !isWanted { continue }
+        }
+        out += line + Data("\n".utf8)
     }
-    _ = writeAll(STDOUT_FILENO, data)
-}
-func expectAnswer(_ line: Data) {
-    guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any], message["id"] != nil,
-          let method = message["method"] as? String, method != "subscriptions/listen" else { return }
-    output.lock()
-    unanswered += 1
-    output.unlock()
+    if !out.isEmpty { write(out) }
 }
 
-/// Tells the AI app why nothing happened, in the answer it's waiting for.
-func explain(_ line: Data) {
-    guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any], message["method"] != nil,
-          let id = message["id"] else { return }
-    let text = "Mindmap Markdown isn't accepting AI apps. Open it and turn on Settings > AI Access."
-    let answer: [String: Any] = ["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": text]]
-    if let data = try? JSONSerialization.data(withJSONObject: answer) { reply(data + Data("\n".utf8)) }
+/// Tells the AI app why there's no answer, in the answer it's waiting for.
+func explain(_ id: Any, _ text: String) {
+    let answer: Message = ["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": text]]
+    if let data = try? JSONSerialization.data(withJSONObject: answer) { write(data + Data("\n".utf8)) }
 }
+let isOff = "Mindmap Markdown isn't accepting AI apps. Open it and turn on Settings > AI Access."
+let wasClosed = "Mindmap Markdown closed the connection before it answered. If this was a change, read the map again to see whether it was made."
 
-var app: Int32?
-let state = NSLock()
 func current() -> Int32? { state.lock(); defer { state.unlock() }; return app }
 
 /// Copies everything the app sends to the AI app, until the app goes away.
@@ -103,13 +112,18 @@ func listen(_ fd: Int32) {
             pending.append(contentsOf: buffer[0..<n])
             // Only whole messages go out, so an app that quits midway can't break the stream.
             if let end = pending.lastIndex(of: 10) {
-                reply(Data(pending[...end]))
+                pass(Data(pending[...end]))
                 pending = Data(pending[(end + 1)...])
             }
         }
+        output.lock()
         state.lock()
         if app == fd { app = nil }
+        let lost = unanswered.filter { $0.value.fd == fd }
+        lost.keys.forEach { unanswered[$0] = nil }
         state.unlock()
+        lost.values.forEach { explain($0.id, wasClosed) }
+        output.unlock()
         close(fd)
     }
 }
@@ -125,9 +139,17 @@ func openConnection() -> Int32? {
     return fd
 }
 
+/// How the AI app introduced itself. A new connection hears it first, or the app wouldn't know
+/// whose suggestions are waiting.
+var hello: Message?
+
 func connected() -> Int32? {
     if let fd = current() { return fd }
     guard let fd = openConnection() else { return nil }
+    if var again = hello {
+        again["id"] = "mindmap-mcp-hello"           // nobody waits for this answer
+        if let data = try? JSONSerialization.data(withJSONObject: again) { _ = writeAll(fd, data + Data("\n".utf8)) }
+    }
     state.lock(); app = fd; state.unlock()
     listen(fd)
     return fd
@@ -193,16 +215,36 @@ if CommandLine.arguments.count > 1 { exit(runCommand(Array(CommandLine.arguments
 
 while let line = readLine(strippingNewline: true) {
     guard !line.isEmpty else { continue }
-    let data = Data(line.utf8)
-    expectAnswer(data)
-    if let fd = connected(), writeAll(fd, data + Data("\n".utf8)) { continue }
-    explain(data)
+    let data = Data(line.utf8), message = parse(data), method = message?["method"] as? String
+    let id = method == nil ? nil : message?["id"]
+    if method == "notifications/cancelled", let target = (message?["params"] as? Message)?["requestId"] {
+        state.lock(); unanswered[key(target)] = nil; state.unlock()
+    }
+    var isSent = false
+    for _ in 0..<2 where !isSent {
+        guard let fd = connected() else { break }
+        // From here on, the thread that listens says so if the app goes away. A subscription has no answer.
+        state.lock()
+        let isOpen = app == fd
+        if isOpen, let id, method != "subscriptions/listen" { unanswered[key(id)] = (id, fd) }
+        state.unlock()
+        guard isOpen else { continue }
+        isSent = writeAll(fd, data + Data("\n".utf8))
+        guard !isSent, let id else { continue }
+        state.lock()
+        let isMine = unanswered.removeValue(forKey: key(id)) != nil || method == "subscriptions/listen"
+        if app == fd { app = nil }
+        state.unlock()
+        if !isMine { isSent = true }            // the other thread has answered
+    }
+    if !isSent, let id { explain(id, isOff) }
+    if method == "initialize" { hello = message }
 }
 // The AI app closed the connection. Let answers that are on their way finish.
 for _ in 0..<100 {
-    output.lock()
-    let left = unanswered
-    output.unlock()
-    if left <= 0 || current() == nil { break }
+    output.lock(); state.lock()
+    let isDone = unanswered.isEmpty || app == nil
+    state.unlock(); output.unlock()
+    if isDone { break }
     usleep(50_000)
 }

@@ -392,6 +392,25 @@ import XCTest
                 String(decoding: e.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
 
+    func testTheHelperWhenTheAppGoesAway() async throws {
+        let socket = folder.appendingPathComponent("r/ai.sock").path, server = AIServer(path: socket, tools: tools); server.update()
+        let p = Process(), i = Pipe(), o = Pipe(); p.executableURL = helper; p.environment = ["MINDMAP_SOCKET": socket]; p.standardInput = i; p.standardOutput = o
+        try p.run(); defer { p.terminate(); server.stop() }
+        final class Out: @unchecked Sendable { private let lock = NSLock(); private var data = Data(); func add(_ d: Data) { lock.lock(); data += d; lock.unlock() }; var text: String { lock.lock(); defer { lock.unlock() }; return String(decoding: data, as: UTF8.self) } }
+        let out = Out(); o.fileHandleForReading.readabilityHandler = { out.add($0.availableData) }
+        func say(_ s: String) { i.fileHandleForWriting.write(Data((s + "\n").utf8)) }
+        func wait(_ words: String, line: UInt = #line) async throws { for _ in 0..<150 where !out.text.contains(words) { try await Task.sleep(for: .milliseconds(20)) }; XCTAssertTrue(out.text.contains(words), out.text, line: line) }
+        say(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"Claude Code","version":"1"}}}"#); try await wait(#""id":1"#)
+        // A question nobody answers, and then AI access is turned off.
+        tools.ask = { _ in try? await Task.sleep(for: .seconds(20)); return false }; access.ask = .always; access.reviews = false
+        say(#"{"jsonrpc":"2.0","id":"two","method":"tools/call","params":{"name":"create_map","arguments":{"name":"New"}}}"#); try await Task.sleep(for: .seconds(0.4))
+        server.stop(); try await wait("closed the connection"); XCTAssertTrue(out.text.contains(#""id":"two""#))
+        // Back on: the app still knows who this is, and the AI app hears one answer to each request.
+        server.update(); say(#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#); try await wait(#""id":3"#)
+        XCTAssertEqual(server.clients, ["Claude Code"]); XCTAssertEqual(out.text.split(separator: "\n").count, 3, out.text); XCTAssertFalse(out.text.contains("hello"))
+        o.fileHandleForReading.readabilityHandler = nil
+    }
+
     func testTheHelperEndToEnd() async throws {
         let socket = folder.appendingPathComponent("s/ai.sock").path, server = AIServer(path: socket, tools: tools)
         var r = try await run([], socket: socket, input: #"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"# + "\n")
