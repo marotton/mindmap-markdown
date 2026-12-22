@@ -14,8 +14,14 @@ struct ContentView: View {
     @AppStorage("autoHideToolbar") private var autoHideToolbar = true
     @AppStorage("startWithBrainDump") private var startWithBrainDump = true
 
-    @StateObject private var ui = EditorUIState()
+    @StateObject private var ui: EditorUIState
     @FocusState private var canvasFocused: Bool
+
+    /// Tests pass in their own state to drive the editor.
+    init(document: MindMapDocument, ui: @autoclosure @escaping () -> EditorUIState = EditorUIState()) {
+        self.document = document
+        _ui = StateObject(wrappedValue: ui())
+    }
 
     private var theme: Theme { Theme(ThemeLibrary.named(themeID), dark: colorScheme == .dark) }
     private var style: LayoutStyle { LayoutStyle(rawValue: styleRaw) ?? .balanced }
@@ -50,10 +56,25 @@ struct ContentView: View {
         .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
         .focusedSceneValue(\.mapCommands, MapCommands(list: commands, openPalette: openPalette))
         .toolbar { toolbar }
-        .inspector(isPresented: $ui.showSource) {
-            SourcePanel(markdown: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
-                .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
+        .inspector(isPresented: Binding(get: { ui.side != nil }, set: { if !$0 { closeSide() } })) {
+            Group {
+                if ui.side == .note {
+                    NotePanel(title: ui.selection.flatMap { root.find($0)?.label },
+                              text: Binding(get: { ui.noteDraft }, set: typeNote), focusRequest: ui.noteFocus, close: closeSide)
+                } else {
+                    SourcePanel(markdown: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
+                }
+            }
+            .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
         }
+        .onChange(of: ui.selection) { _, _ in loadNote() }
+        // An undo or any other change to the note replaces the draft. Storing the draft itself
+        // must not, or the line break just typed would disappear.
+        .onChange(of: ui.selection.flatMap { root.find($0)?.note }) { _, note in
+            if note != NoteText.tidy(ui.noteDraft) { ui.noteTimer?.invalidate(); ui.noteTimer = nil; loadNote() }
+        }
+        .onAppear { document.commitPendingEdits = { [weak ui] in ui?.commitNote?() } }
+        .onDisappear { commitNote(); ui.commitNote = nil }
         .background(WindowReader { window in
             ui.window = window
             if let window {
@@ -231,6 +252,7 @@ struct ContentView: View {
             edit: { id in startEditing(id) },
             toggleFold: { id in ui.selection = id; toggleFold(id); canvasFocused = true },
             toggleDone: { id in toggleDone(id); canvasFocused = true },
+            openNote: { id in ui.selection = id; editNote() },
             dragChanged: { id, offset, location in
                 ui.drag = DragState(id: id, offset: offset)
                 ui.dropTarget = dropCandidate(at: location, dragging: id, layout: layout)
@@ -273,11 +295,26 @@ struct ContentView: View {
         ui.editIsNew = false
         defer { canvasFocused = true }
 
+        // Splitting keeps what's before the cursor and starts a new topic with the rest.
+        var parts = (first: text, rest: "")
+        if case .split(let at) = how, id != root.id {
+            let whole = ui.editText as NSString, cut = min(at, whole.length)
+            let first = whole.substring(to: cut).trimmingCharacters(in: .whitespacesAndNewlines)
+            let rest = whole.substring(from: cut).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !first.isEmpty && !rest.isEmpty { parts = (first, rest) }
+        }
+        var next: UUID?
+        func write(_ map: inout MindNode) {
+            map.update(id) { $0.setLabel(parts.first) }
+            if !parts.rest.isEmpty { next = map.split(id, first: parts.first, rest: parts.rest) }
+        }
+        defer { if let next { ui.selection = next } }
+
         if wasNew {
             // Fold "add topic" and "name it" into one undo step: roll back the add,
             // then re-apply the finished result (or nothing, if it was cancelled/left empty).
             var final = root
-            final.update(id) { $0.setLabel(text) }
+            write(&final)
             let parent = root.parentID(of: id)
             if undoManager?.canUndo == true { undoManager?.undo() }
             if how == .cancel || text.isEmpty {
@@ -289,7 +326,7 @@ struct ContentView: View {
             }
             document.replace(with: final, actionName: "Add Topic", undo: undoManager)
         } else if how != .cancel, !text.isEmpty {
-            document.apply("Rename Topic", undo: undoManager) { $0.update(id) { $0.setLabel(text) } }
+            document.apply(parts.rest.isEmpty ? "Rename Topic" : "Split Topic", undo: undoManager) { write(&$0) }
         }
         // Next run-loop turn, so the new child's undo isn't grouped with this commit.
         if how == .commitAndAddChild { DispatchQueue.main.async { addChild() } }
@@ -327,6 +364,51 @@ struct ContentView: View {
     private func moveSelected(_ offset: Int) {
         guard let id = ui.selection else { return }
         document.apply("Move Topic", undo: undoManager) { $0.move(id, by: offset) }
+    }
+
+    // MARK: Notes
+
+    private func editNote() {
+        loadNote()
+        ui.side = .note
+        ui.noteFocus += 1
+    }
+
+    private func closeSide() {
+        commitNote()
+        ui.side = nil
+        canvasFocused = true
+    }
+
+    /// Shows the selected topic's note, after storing what was typed for the last one.
+    private func loadNote() {
+        commitNote()
+        ui.noteTopic = ui.selection
+        ui.noteDraft = ui.selection.flatMap { root.find($0)?.note } ?? ""
+        ui.commitNote = commitNote
+    }
+
+    /// The first key is stored at once, so the file counts as changed right away. The rest is
+    /// stored after a short pause, so undo steps back a phrase at a time.
+    private func typeNote(_ text: String) {
+        guard text != ui.noteDraft else { return }
+        ui.noteDraft = text
+        if !ui.noteIsPending { storeNote() }
+        ui.noteTimer?.invalidate()
+        ui.noteTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { _ in commitNote() }
+    }
+
+    private func commitNote() {
+        guard ui.noteIsPending else { return }
+        ui.noteTimer?.invalidate()
+        ui.noteTimer = nil
+        storeNote()
+    }
+
+    private func storeNote() {
+        guard let id = ui.noteTopic else { return }
+        let note = NoteText.tidy(ui.noteDraft)
+        document.apply("Edit Note", undo: undoManager) { $0.update(id) { $0.note = note } }
     }
 
     // MARK: Tasks
@@ -375,6 +457,24 @@ struct ContentView: View {
 
     // MARK: Commands
 
+    /// The visible topic right after this one, in the same list.
+    private func hasNext(_ id: UUID) -> Bool {
+        let map = root.arranged
+        guard let p = map.indexPath(of: id), let last = p.last else { return false }
+        return map[path: Array(p.dropLast())].children.indices.contains(last + 1)
+    }
+
+    private func splitAtCursor() {
+        // The field editor asks its delegate, which finishes the edit as a split.
+        guard let view = ui.window?.firstResponder as? NSTextView else { return }
+        _ = view.delegate?.textView?(view, doCommandBy: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+    }
+
+    private func fold(to level: Int?) {
+        document.apply(level == nil ? "Unfold All" : "Fold", undo: undoManager) { $0.fold(toLevel: level) }
+        if let id = ui.selection, currentLayout()[id] == nil { ui.selection = root.id }
+    }
+
     private var commands: [MapCommand] {
         let node = ui.editing == nil ? ui.selection.flatMap { root.find($0) } : nil
         let topic = node.flatMap { $0.id == root.id ? nil : $0 }
@@ -385,6 +485,15 @@ struct ContentView: View {
             MapCommand(title: topic?.isDone == true ? "Mark as Not Done" : "Mark as Done", group: .edit, key: key(.return),
                        enabled: topic?.isDone != nil) { toggleDone(ui.selection) },
             MapCommand(title: "Rename Topic", group: .edit, enabled: node != nil) { if let id = ui.selection { startEditing(id) } },
+            MapCommand(title: node?.note.isEmpty == false ? "Edit Note" : "Add Note", group: .edit, key: key("n", [.command, .shift]),
+                       enabled: node != nil, run: editNote),
+            MapCommand(title: "Split Topic at Cursor", group: .branch, key: key(.return, .option),
+                       enabled: ui.editing != nil && ui.editing != root.id, run: splitAtCursor),
+            MapCommand(title: "Merge with Next Topic", group: .branch, key: key("j"),
+                       enabled: topic.map { hasNext($0.id) } ?? false) {
+                commitNote()
+                if let id = ui.selection { document.apply("Merge Topics", undo: undoManager) { $0.mergeWithNext(id) } }
+            },
             MapCommand(title: "Move Topic to Brain Dump", group: .edit, key: key("i", [.command, .shift]),
                        enabled: topic != nil, run: moveToInbox),
             MapCommand(title: "Add Thought", group: .edit, key: key("d", [.command, .shift]), run: showInbox),
@@ -398,6 +507,11 @@ struct ContentView: View {
             list.append(MapCommand(title: "\(s.label) View", group: .view, key: key(KeyEquivalent(Character("\(i + 1)")))) { styleRaw = s.rawValue })
         }
         list.append(MapCommand(title: "Zoom to Fit", group: .view, run: zoomToFit))
+        for level in 1...3 {
+            list.append(MapCommand(title: level == 1 ? "Show 1 Level" : "Show \(level) Levels", group: .fold,
+                                   key: key(KeyEquivalent(Character("\(level)")), [.command, .option])) { fold(to: level) })
+        }
+        list.append(MapCommand(title: "Show All Levels", group: .fold, key: key("0", [.command, .option])) { fold(to: nil) })
         for (tag, _) in root.tagCounts where tag != ui.tag {
             list.append(MapCommand(title: "Show Only #\(tag)", group: .filter) { ui.tag = tag })
         }
@@ -622,7 +736,9 @@ struct ContentView: View {
                 ForEach(Exporter.Format.allCases, id: \.self) { f in Button("\(f.label)…") { export(f) } }
             } label: { Label("Export", systemImage: "square.and.arrow.up") }
                 .help("Export as an image, PDF or OPML outline")
-            Button { ui.showSource.toggle() } label: { Label("Markdown", systemImage: "doc.plaintext") }
+            Button { ui.side == .note ? closeSide() : editNote() } label: { Label("Note", systemImage: "note.text") }
+                .help("Show the note for the selected topic (⇧⌘N)")
+            Button { if ui.side == .source { closeSide() } else { commitNote(); ui.side = .source } } label: { Label("Markdown", systemImage: "doc.plaintext") }
                 .help("Show the Markdown that gets saved")
         }
     }
@@ -687,7 +803,15 @@ final class EditorUIState: ObservableObject {
     @Published var pinchBase: CGFloat?
     @Published var drag: DragState?
     @Published var dropTarget: UUID?
-    @Published var showSource = false
+    enum Side { case note, source }
+    @Published var side: Side?
+    @Published var noteDraft = ""
+    @Published var noteFocus = 0
+    var noteTopic: UUID?
+    /// Runs while typed text is waiting to be stored.
+    var noteTimer: Timer?
+    var noteIsPending: Bool { noteTimer != nil }
+    var commitNote: (() -> Void)?
     @Published var showInbox = false
     @Published var inboxFocus = 0
     @Published var thought = ""

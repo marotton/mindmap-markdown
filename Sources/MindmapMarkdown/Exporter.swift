@@ -16,7 +16,8 @@ enum Exporter {
             let indent = String(repeating: "  ", count: depth)
             // `_status` is how OmniOutliner and others mark tasks in OPML.
             let status = n.isDone.map { " _status=\"\($0 ? "checked" : "unchecked")\"" } ?? ""
-            let open = "\(indent)<outline text=\"\(escape(n.label))\"\(status)"
+            let note = n.note.isEmpty ? "" : " _note=\"\(escape(n.note))\""
+            let open = "\(indent)<outline text=\"\(escape(n.label))\"\(status)\(note)"
             if n.children.isEmpty { lines.append(open + "/>"); return }
             lines.append(open + ">")
             n.children.forEach { add($0, depth + 1) }

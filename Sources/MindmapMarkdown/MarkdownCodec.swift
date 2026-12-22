@@ -83,8 +83,8 @@ struct FrontMatter: Equatable {
 ///     ## Another branch
 ///
 /// Main branches become `##` headings and their sub-branches `###` headings (when they have
-/// something under them); everything deeper is a nested `- ` list. Folding is a view setting
-/// and is not written to the file.
+/// something under them); everything deeper is a nested `- ` list. A topic's note is a paragraph
+/// below it. Folding is a view setting and is not written to the file.
 ///
 /// On input, headings (`##`, `###`…), nested lists (`-`, `*`, `+`, `1.`) and front matter are
 /// understood. Task boxes (`[ ]`, `[x]`) stay in the title as written. `MapFileCheck` decides
@@ -94,7 +94,7 @@ enum MarkdownCodec {
     private static let foldRegex = try! NSRegularExpression(pattern: #"\s*<!--\s*markmap:\s*fold\s*-->"#)
     private static let commentRegex = try! NSRegularExpression(pattern: #"^\s*<!--.*-->\s*$"#)
     private static let headingRegex = try! NSRegularExpression(pattern: #"^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$"#)
-    private static let listRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d+[.)])\s+(.*)$"#)
+    private static let listRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:\s+(.*))?$"#)
 
     /// Branches down to this heading level are written as headings; deeper ones as bullets.
     private static let deepestHeading = 3
@@ -105,10 +105,21 @@ enum MarkdownCodec {
                           modified: Date = Date()) -> String {
         var lines = [frontMatter.render(modified: modified), "", heading(1, root.title)]
 
+        /// A note is a paragraph of its own, indented to sit inside its list item.
+        func note(_ node: MindNode, indent: String) {
+            let text = NoteText.save(node.note)
+            if !text.isEmpty { lines += [""] + text.map { $0.isEmpty ? "" : indent + $0 } }
+        }
+
+        var noteEnds: Set<Int> = []
         func bullets(_ nodes: [MindNode], _ level: Int) {
             let indent = String(repeating: "  ", count: level)
             for node in nodes {
+                // After a note, a blank line keeps the next item easy to see.
+                if let last = lines.last, !last.isEmpty, noteEnds.contains(lines.count) { lines.append("") }
                 lines.append("\(indent)- \(clean(node.title))")
+                note(node, indent: indent + "  ")
+                if !node.note.isEmpty { noteEnds.insert(lines.count) }
                 bullets(node.children, level + 1)
             }
         }
@@ -121,6 +132,7 @@ enum MarkdownCodec {
                nodes.contains(where: { !$0.children.isEmpty }) {
                 for node in nodes {
                     lines += ["", heading(headingLevel, node.title)]
+                    note(node, indent: "")
                     section(node.children, headingLevel: headingLevel + 1)
                 }
             } else {
@@ -129,6 +141,7 @@ enum MarkdownCodec {
             }
         }
 
+        note(root, indent: "")
         section(root.children, headingLevel: 2)
         return lines.joined(separator: "\n") + "\n"
     }
@@ -146,10 +159,11 @@ enum MarkdownCodec {
     // MARK: Reading
 
     private final class Box {
-        var title: String, collapsed: Bool, children: [Box] = []
+        var title: String, collapsed: Bool, children: [Box] = [], note: [String] = []
         init(_ title: String, _ collapsed: Bool = false) { self.title = title; self.collapsed = collapsed }
         func node() -> MindNode {
-            MindNode(title: title, children: children.map { $0.node() }, collapsed: collapsed)
+            MindNode(title: title, children: children.map { $0.node() }, collapsed: collapsed,
+                     note: NoteText.tidy(note.joined(separator: "\n")))
         }
     }
 
@@ -160,6 +174,7 @@ enum MarkdownCodec {
         var base = 0                            // depth of the heading that owns the current list
         var listStack: [(indent: Int, level: Int)] = []
         var inFence = false, inFrontMatter = false
+        var noteOwner: Box?                     // who a blank line would belong to
 
         func ensureRoot() {
             if root == nil { let r = Box(fallbackTitle); root = r; stack = [r] }
@@ -179,12 +194,15 @@ enum MarkdownCodec {
             if n == 0 && trimmed == "---" { inFrontMatter = true; continue }
             if inFrontMatter { if trimmed == "---" || trimmed == "..." { inFrontMatter = false }; continue }
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { inFence.toggle(); continue }
-            if inFence || trimmed.isEmpty { continue }
+            if inFence { continue }
+            if trimmed.isEmpty { noteOwner?.note.append(""); continue }
 
             let whole = NSRange(location: 0, length: (line as NSString).length)
             if commentRegex.firstMatch(in: line, range: whole) != nil { continue }
 
             let (content, folded) = stripFold(line)
+            let previousOwner = noteOwner
+            noteOwner = nil
             let ns = content as NSString
             let range = NSRange(location: 0, length: ns.length)
 
@@ -201,7 +219,8 @@ enum MarkdownCodec {
             } else if let m = listRegex.firstMatch(in: content, range: range) {
                 ensureRoot()
                 let indent = m.range(at: 1).length
-                let title = ns.substring(with: m.range(at: 2))
+                let titleRange = m.range(at: 2)
+                let title = titleRange.location == NSNotFound ? "" : ns.substring(with: titleRange)
                 while let last = listStack.last, last.indent > indent { listStack.removeLast() }
                 let level: Int
                 if let last = listStack.last, last.indent == indent { level = last.level }
@@ -209,12 +228,14 @@ enum MarkdownCodec {
                 insert(Box(title, folded), depth: base + level)
             } else {
                 ensureRoot()
-                // Indented plain text continues the previous item; otherwise it's a topic of its own.
-                if line.first == " ", let last = stack.last, stack.count > 1 {
-                    last.title += " " + trimmed
-                } else {
-                    insert(Box(trimmed, folded), depth: base + 1)
-                }
+                // Plain text is a note on the list item it's indented under, or on the heading.
+                let indent = line.prefix { $0 == " " }.count
+                let item = listStack.last { indent >= $0.indent + 2 }
+                let owner = stack[min(item.map { base + $0.level } ?? base, stack.count - 1)]
+                if owner !== previousOwner, !owner.note.isEmpty { owner.note.append("") }
+                // Spaces at the end of a line can mean a line break, so they stay.
+                owner.note.append(NoteText.unescape(String(raw.drop { $0.isWhitespace })))
+                noteOwner = owner
             }
         }
         ensureRoot()

@@ -24,6 +24,7 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Dump first, arrange later.** Type thoughts in any order, then file each one with a click.
 - **Four views.** Two-sided, right, top-down and outline.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
+- **Notes.** Keep longer text on any topic, out of the way until you want it.
 - **Focus.** Fade everything except the branch you're working on.
 - **Keyboard first.** Every command is in the command palette (**⌘K**).
 - **Eight themes.** Three of them follow your Mac's light or dark appearance.
@@ -82,6 +83,9 @@ same name, so installing one replaces the other.
 | Move a topic up or down in its list | **⌘↑** or **⌘↓** |
 | Make a task, or remove its checkbox | **⌘L** |
 | Mark a task done or not done | **⌘Return** |
+| Read or write the topic's note | **⇧⌘N** |
+| Split a topic in two while renaming it | **⌥Return** at the split |
+| Merge a topic with the next one | **⌘J** |
 | Undo or redo | **⌘Z** or **⇧⌘Z** |
 
 ### Brain dump
@@ -100,6 +104,8 @@ same name, so installing one replaces the other.
 | Find any command or topic | **⌘K** |
 | Move between topics | **Arrow keys** |
 | Fold or unfold a topic | **Space** |
+| Show only 1, 2 or 3 levels | **⌥⌘1** to **⌥⌘3** |
+| Show every level | **⌥⌘0** |
 | Focus on the selected branch | **⇧⌘F** |
 | Clear the selection | **Esc** |
 | Two-sided view | **⌘1** |
@@ -125,6 +131,7 @@ same name, so installing one replaces the other.
 | Rename a topic | Double-click it |
 | Move a topic to another branch | Drag it onto the new parent |
 | Complete a task | Click its checkbox |
+| Open a note | Click the lines icon on the topic, or rest the mouse on it to read |
 | Fold or unfold | Click the small bubble at the end of the topic |
 | File a thought | Click it in the panel, or drag it onto a topic |
 | Delete a thought | Right-click it in the panel |
@@ -167,6 +174,10 @@ in the panel, not on the map.
 
 **Tasks.** A branch with tasks under it shows how many are done, such as 2/4.
 
+**Notes.** A note is saved as ordinary paragraphs under its topic, so other Markdown apps show it
+too. If a line in a note would mean something else in Markdown, such as `- like this`, the app saves
+it with a backslash in front so it stays part of the note.
+
 **Tags.** Type `#tag` in any topic, then choose it from the tag button to fade everything else.
 
 **Folding.** Folding changes only the view, so a map always opens with everything showing.
@@ -202,17 +213,22 @@ type: mindmap
 ## Tokyo
 
 - Shibuya crossing
+
+  Go at dusk. This paragraph is a note.
+
   - The view from above
 ```
 
 - The `#` heading is the center, `##` headings are main branches, and bullets go under them.
+- A paragraph right below a topic, before anything under it, is that topic's note. Leave a blank
+  line above it, and indent it to match when the topic is a bullet.
 - You can write a map by hand or have a script do it.
 - Other lines you add at the top, such as `tags`, are kept.
 
 **Files it won't open.** Saving rewrites the whole file from the map, so the app refuses a file
 that isn't marked `type: mindmap`. It also refuses one with content a map can't hold: code blocks,
-tables, comments, quotes, numbered lists, divider lines or paragraphs. The message says what it
-found, and the file isn't changed. You can turn these checks off in Settings, but then saving an
+tables, comments, HTML, quotes, numbered lists, divider lines, or text that comes after a list. The
+message says what it found, and the file isn't changed. You can turn these checks off in Settings, but then saving an
 ordinary note can remove parts of it.
 
 ## Questions
@@ -225,7 +241,7 @@ all work.
 No. The app doesn't use the network.
 
 **Can I open an existing note as a map?**
-Yes, if it holds only headings and bullets. Add `type: mindmap` to the block at the top first.
+Yes, if it holds only headings, bullets and paragraphs that can be notes. Add `type: mindmap` to the block at the top first.
 
 **Why did my file get renamed?**
 By default the file is named after the center of the map. If other notes link to your maps, turn
@@ -271,6 +287,7 @@ swift test               # run the tests (needs Xcode)
 | `ContentView.swift` | The editor: selection, keyboard, zoom, drag and toolbar |
 | `MapCommand.swift` | One command list for the Map menu, shortcuts and palette |
 | `InboxPanel.swift` | The brain dump panel |
+| `NotePanel.swift`, `NoteText.swift` | The note panel, and how notes are saved |
 | `EditorField.swift`, `CommandField.swift` | Text fields that hand special keys to the app |
 | `Preferences.swift` | The Settings window |
 | `Exporter.swift` | PNG, PDF and OPML |

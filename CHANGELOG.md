@@ -14,7 +14,8 @@ Based on the original version 1.0.4.
 - Files open only if the front matter says `type: mindmap`. Other files are refused with a
   message and are not changed.
 - Maps holding content the app can't keep are refused, and the message names what was found:
-  code blocks (fenced or indented), tables, comments, quotes, numbered lists, divider lines or paragraphs.
+  code blocks (fenced or indented), tables, comments, quotes, numbered lists, divider lines, HTML, or text that comes after a list. Paragraphs that directly
+  follow a topic open as its note.
 - Three themes that change how the map is drawn, not only its colors: **Signal** (the new
   default), **Hairline** and **Console**. Each follows the Mac's light or dark appearance.
 - Themes are JSON files in `Sources/MindmapMarkdown/Themes`, so new ones need no code. The
@@ -32,6 +33,9 @@ Based on the original version 1.0.4.
 - **Mermaid viewer** (⇧⌘M, or **File ▸ View Mermaid Charts…**). Shows every chart in a note, or a
   `.mmd` or `.mermaid` file, in its own window. The file is only read, and charts can't run
   scripts or use the network. Uses [Mermaid](https://mermaid.js.org) 13.0.0 (MIT), included in the app.
+- **Notes** on any topic (⇧⌘N), in a panel on the right. They're saved as paragraphs under the topic.
+- **Split and merge** topics: ⌥Return while renaming, and ⌘J to join a topic with the next one.
+- **Fold to a level** (⌥⌘1 to ⌥⌘3), and ⌥⌘0 to show everything.
 - **PDF and OPML export**, next to PNG. OPML includes the inbox.
 - **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
   existing window options. The protections are on unless you turn them off.
