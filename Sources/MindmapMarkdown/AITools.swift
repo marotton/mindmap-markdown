@@ -47,12 +47,13 @@ import CryptoKit
     /// The shared folder, with symbolic links followed, so paths can be compared.
     private var folder: URL? { access().folder?.resolvingSymlinksInPath().standardizedFileURL }
 
-    /// Open maps, and the maps in the shared folder. Nothing else can be named.
+    /// Open maps, and the maps in the shared folder. Nothing else can be named, not even an
+    /// ordinary note that's open because the person turned off that protection.
     private func maps() -> [URL] {
         let open = openFiles().map { $0.resolvingSymlinksInPath().standardizedFileURL }
         let shared = folder.map { MapLibrary.markdownFiles(in: $0).map(\.standardizedFileURL).filter(MapLibrary.isMap) } ?? []
         var seen: Set<URL> = []
-        return (open + shared).filter { seen.insert($0).inserted }
+        return (open.filter(MapLibrary.isMap) + shared).filter { seen.insert($0).inserted }
     }
 
     private func name(_ file: URL) -> String {
@@ -63,7 +64,7 @@ import CryptoKit
     private func find(_ input: Input) throws -> URL {
         let all = maps()
         guard let wanted = try input.text("map", required: false) else {
-            guard let front = OpenMaps.front?.file.resolvingSymlinksInPath().standardizedFileURL ?? (all.count == 1 ? all[0] : nil)
+            guard let front = OpenMaps.front?.file.resolvingSymlinksInPath().standardizedFileURL ?? (all.count == 1 ? all[0] : nil), all.contains(front)
             else { throw Problem(message: "No map is open. Say which one with \"map\"; list_maps shows them.") }
             return front
         }
@@ -148,7 +149,7 @@ import CryptoKit
     }
 
     private func view() throws -> JSON {
-        guard let front = OpenMaps.front else { throw Problem(message: "No map is open.") }
+        guard let front = OpenMaps.front, MapLibrary.isMap(front.file) else { throw Problem(message: "No map is open.") }
         let root = front.document.root
         var out: JSON = ["map": name(front.file.resolvingSymlinksInPath().standardizedFileURL), "revision": Self.revision(root),
                          "view": Self.viewNames.first { $0.value == front.style }?.key ?? "", "focus": front.ui.focusMode]

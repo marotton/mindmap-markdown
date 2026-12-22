@@ -48,6 +48,12 @@ import XCTest
         }
         try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("maps/link.md"), withDestinationURL: folder.appendingPathComponent("secret.md"))
         await fails("read_map", ["map": "link"], "no map called")
+        // Open files count only if they're marked as maps.
+        tools.openFiles = { [unowned self] in ["maps/note.md", "secret.md"].map { folder.appendingPathComponent($0) } }
+        await fails("read_map", ["map": "note"], "no map called")
+        let secret = try await call("read_map", ["map": "secret"])
+        XCTAssertEqual((secret["topic"] as! JSON)["title"] as? String, "Secret", "the person has this map open")
+        tools.openFiles = { [] }
         access.folder = nil
         await fails("read_map", ["map": "Trip"], "no map called")
         await fails("create_map", ["name": "X"], "shared folder")
