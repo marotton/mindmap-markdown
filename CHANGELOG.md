@@ -36,7 +36,7 @@ Based on the original version 1.0.4.
 - **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
   existing window options. The protections are on unless you turn them off.
 - Tests for opening and saving files. Run them with `swift test`.
-- This changelog.
+- This changelog, and a README rewritten for this version with pictures of all eight themes.
 
 ### Changed
 
