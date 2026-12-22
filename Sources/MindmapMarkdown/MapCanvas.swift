@@ -6,6 +6,7 @@ struct MapActions {
     var edit: (UUID) -> Void
     var toggleFold: (UUID) -> Void
     var toggleDone: (UUID) -> Void
+    var openNote: (UUID) -> Void
     var dragChanged: (UUID, CGSize, CGPoint) -> Void
     var dragEnded: (UUID, CGPoint) -> Void
 }
@@ -37,7 +38,8 @@ struct MapCanvas: View {
                          selected: node.id == selection && editing == nil,
                          isDropTarget: node.id == dropTarget,
                          hideText: node.id == editing,
-                         toggleDone: actions.map { a in { a.toggleDone(node.id) } })
+                         toggleDone: actions.map { a in { a.toggleDone(node.id) } },
+                         openNote: actions.map { a in { a.openNote(node.id) } })
                     .frame(width: node.frame.width, height: node.frame.height)
                     .modifier(NodeInteraction(node: node, actions: actions))
                     .offset(drag?.id == node.id ? drag!.offset : .zero)
@@ -151,6 +153,7 @@ struct NodeView: View {
     let isDropTarget: Bool
     let hideText: Bool
     var toggleDone: (() -> Void)? = nil
+    var openNote: (() -> Void)? = nil
 
     private var textColor: Color {
         switch node.depth {
@@ -188,7 +191,8 @@ struct NodeView: View {
 
     private var spoken: String {
         [node.label, node.isDone.map { $0 ? "done" : "to do" },
-         node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" }]
+         node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" },
+         node.note.isEmpty ? nil : "has a note"]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -204,6 +208,14 @@ struct NodeView: View {
             .multilineTextAlignment(node.depth <= 1 ? .center : .leading)
             .frame(width: node.textSize.width, height: node.textSize.height,
                    alignment: node.depth <= 1 ? .center : .leading)
+            if !node.note.isEmpty {
+                Image(systemName: "text.alignleft").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(node.depth <= 1 ? textColor : theme.muted)
+                    .frame(width: NodeStyle.checkbox, height: NodeStyle.checkbox)
+                    .contentShape(Rectangle().inset(by: -4))
+                    .highPriorityGesture(TapGesture().onEnded { openNote?() }, including: openNote == nil ? .none : .all)
+                    .help(node.note)
+            }
             if let progress = node.progress {
                 Text(progress).font(Font(theme.look.progressFont as CTFont)).fixedSize()
                     .foregroundStyle(node.depth == 1 ? textColor : theme.muted)

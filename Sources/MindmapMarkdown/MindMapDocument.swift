@@ -35,7 +35,13 @@ final class MindMapDocument: ReferenceFileDocument {
 
     struct Snapshot { var root: MindNode; var frontMatter: FrontMatter }
 
-    func snapshot(contentType: UTType) throws -> Snapshot { Snapshot(root: root, frontMatter: frontMatter) }
+    /// Stores a note that is still being typed. Set by the editor.
+    var commitPendingEdits: (() -> Void)?
+
+    func snapshot(contentType: UTType) throws -> Snapshot {
+        if Thread.isMainThread { commitPendingEdits?() }
+        return Snapshot(root: root, frontMatter: frontMatter)
+    }
 
     func fileWrapper(snapshot: Snapshot, configuration: WriteConfiguration) throws -> FileWrapper {
         let text = MarkdownCodec.serialize(snapshot.root, frontMatter: snapshot.frontMatter)

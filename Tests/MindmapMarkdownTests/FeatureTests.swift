@@ -156,7 +156,7 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(MapFileCheck.problem(in: note), .notMarkedAsMap)
         XCTAssertEqual(MapFileCheck.problem(in: note, requireType: false), .unsupported(["code blocks"]))
         XCTAssertEqual(MapFileCheck.problem(in: "# N\n\n- a\n", requireType: false), nil)
-        XCTAssertEqual(MapFileCheck.problem(in: "text\n", requireType: false), .unsupported(["paragraphs"]))
+        XCTAssertEqual(MapFileCheck.problem(in: "text\n", requireType: false), .unsupported(["text above the title"]))
         XCTAssertNil(MapFileCheck.problem(in: note, requireType: false, refuseUnsupported: false))
         XCTAssertEqual(MapFileCheck.problem(in: note, requireType: true, refuseUnsupported: false), .notMarkedAsMap)
     }

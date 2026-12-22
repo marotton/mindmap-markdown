@@ -3,7 +3,7 @@ import Foundation
 /// Decides whether a file can be opened without losing anything when it is saved again.
 ///
 /// Saving rewrites the whole file from the map, so only files that are marked as maps
-/// (`type: mindmap` in the front matter) and hold nothing but headings and bullets are safe.
+/// (`type: mindmap` in the front matter) and hold nothing but headings, bullets and notes are safe.
 enum MapFileCheck {
     enum Problem: Equatable {
         case notMarkedAsMap
@@ -56,55 +56,83 @@ enum MapFileCheck {
         return false
     }
 
-    /// Names each kind of content that isn't a heading or a bullet, in order of appearance.
+    /// Names each kind of content a map would lose or move, in order of appearance.
     private static func unsupported(in body: ArraySlice<String>) -> [String] {
         var found: [String] = []
         func add(_ kind: String) { if !found.contains(kind) { found.append(kind) } }
         func matches(_ line: String, _ pattern: String) -> Bool {
             line.range(of: pattern, options: .regularExpression) != nil
         }
+        /// A heading or bullet that text could belong to. Headings have no indent.
+        struct Topic { var indent: Int?; var hasChildren = false }
+        enum Previous { case heading, bullet, note, blank }
         var fence: String?
-        var openBullets: [Int] = []          // indents of the bullets the current line sits under
+        var heading: Topic?
+        var bullets: [Topic] = []            // the bullets the current line sits under
+        var previous = Previous.blank
+
         /// Four or more spaces beyond what the list allows make a line indented code, not a bullet.
-        func isBullet(_ line: String) -> Bool {
-            let line = line.replacingOccurrences(of: "\t", with: "    ")
-            guard matches(line, #"^ *[-*+](\s{1,4}\S|\s+$)"#) else { return false }
-            let indent = line.prefix { $0 == " " }.count
-            while let last = openBullets.last, last > indent { openBullets.removeLast() }
-            if openBullets.last == indent { return true }
-            guard indent <= (openBullets.last.map { $0 + 5 } ?? 3) else { return false }
-            openBullets.append(indent)
+        func openBullet(indent: Int) -> Bool {
+            while let last = bullets.last?.indent, last > indent { bullets.removeLast() }
+            if bullets.last?.indent == indent { bullets[bullets.count - 1] = Topic(indent: indent); return true }
+            guard indent <= (bullets.last?.indent.map { $0 + 5 } ?? 3) else { return false }
+            if bullets.isEmpty { heading?.hasChildren = true } else { bullets[bullets.count - 1].hasChildren = true }
+            bullets.append(Topic(indent: indent))
             return true
         }
-        for line in body {
+
+        /// Text is a note when it follows its topic directly. After the topic's children it
+        /// would move when saved.
+        func checkNote(indent: Int) {
+            while let last = bullets.last?.indent, indent < last + 2 { bullets.removeLast() }
+            let owner = bullets.last ?? heading
+            if owner == nil { add("text above the title") }
+            else if indent - (owner?.indent.map { $0 + 2 } ?? 0) >= 4 { add("indented code") }
+            else if previous == .bullet { add("wrapped lines") }
+            else if owner?.hasChildren == true { add("text after a list") }
+        }
+
+        for raw in body {
+            let line = raw.replacingOccurrences(of: "\t", with: "    ")
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let open = fence {
                 if trimmed.hasPrefix(open) { fence = nil }
                 continue
             }
-            if trimmed.isEmpty { continue }
+            if trimmed.isEmpty { previous = .blank; continue }
+            let indent = line.prefix { $0 == " " }.count
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 fence = String(trimmed.prefix(3)); add("code blocks")
             } else if matches(line, #"^ {0,3}(-{3,}|([*_])[ \t]*(\2[ \t]*){2,})[ \t]*$"#) {
                 // "- ---" is a bullet the app itself writes, so spaced dashes are not dividers.
                 add("divider lines")
+            } else if previous == .note, matches(trimmed, #"^(=+|-+)$"#) {
+                add("underlined headings")
             } else if matches(line, #"^ {0,3}#{1,6}(\s|$)"#) {
-                openBullets = []
-            } else if isBullet(line) {
+                heading?.hasChildren = true
+                heading = Topic(indent: nil)
+                bullets = []
+                previous = .heading
+                continue
+            } else if matches(line, #"^ *[-*+](\s{1,4}\S|\s*$)"#), openBullet(indent: indent) {
+                previous = .bullet
                 continue
             } else if matches(line, #"^[ \t]*[-*+]\s"#) {
                 add("indented code")
-            } else if trimmed.hasPrefix("<!--") {
-                add("comments")
+            } else if trimmed.hasPrefix("<") {
+                add(trimmed.hasPrefix("<!--") ? "comments" : "HTML")
             } else if trimmed.hasPrefix("|") {
                 add("tables")
             } else if trimmed.hasPrefix(">") {
                 add("quotes")
-            } else if matches(trimmed, #"^\d+[.)]\s"#) {
+            } else if matches(trimmed, #"^\d{1,9}[.)](\s|$)"#) {
                 add("numbered lists")
             } else {
-                add("paragraphs")
+                checkNote(indent: indent)
+                previous = .note
+                continue
             }
+            previous = .blank
         }
         return found
     }

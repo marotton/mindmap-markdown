@@ -7,6 +7,8 @@ struct MindNode: Identifiable, Equatable {
     var title: String
     var children: [MindNode] = []
     var collapsed = false
+    /// Longer text about the topic, as tidied by `NoteText`.
+    var note = ""
 
     /// What File ▸ New opens: just the central idea, nothing else to delete.
     static var blank: MindNode { MindNode(title: "Central Idea") }
@@ -82,6 +84,41 @@ struct MindNode: Identifiable, Equatable {
         let to = last + offset
         guard self[path: parentPath].children.indices.contains(to) else { return }
         self[path: parentPath].children.swapAt(last, to)
+    }
+
+    /// Shows `level` levels below the root and folds the rest. `nil` unfolds everything.
+    mutating func fold(toLevel level: Int?, depth: Int = 0) {
+        collapsed = level.map { depth >= $0 && !children.isEmpty } ?? false
+        for i in children.indices { children[i].fold(toLevel: level, depth: depth + 1) }
+    }
+
+    /// Cuts a topic in two. The first part keeps the children and the note; the rest becomes
+    /// the next topic, and is a task if the first part is. Returns the new topic.
+    @discardableResult
+    mutating func split(_ target: UUID, first: String, rest: String) -> UUID? {
+        guard let p = indexPath(of: target), !p.isEmpty, !first.isEmpty, !rest.isEmpty else { return nil }
+        self[path: p].setLabel(first)
+        var second = MindNode(title: rest)
+        if let done = self[path: p].isDone, second.isDone == nil { second.setDone(done) }
+        self[path: Array(p.dropLast())].children.insert(second, at: p.last! + 1)
+        return second.id
+    }
+
+    /// Joins a topic with the one after it: words, notes and children. The result is a done
+    /// task only if every part that was a task is done.
+    mutating func mergeWithNext(_ target: UUID) {
+        guard let p = indexPath(of: target), let last = p.last else { return }
+        let parent = Array(p.dropLast())
+        guard self[path: parent].children.indices.contains(last + 1) else { return }
+        let next = self[path: parent].children.remove(at: last + 1)
+        var node = self[path: p]
+        let states = [node.isDone, next.isDone].compactMap { $0 }
+        node.title = [node.label, next.label].filter { !$0.isEmpty }.joined(separator: " ")
+        node.setDone(states.isEmpty ? nil : !states.contains(false))
+        node.note = [node.note, next.note].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        node.children += next.children
+        node.collapsed = node.collapsed && next.collapsed
+        self[path: p] = node
     }
 
     /// Moves `target` to become the last child of `newParent`. Refuses cycles.

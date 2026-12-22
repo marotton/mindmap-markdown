@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing you can do to a map. The menu bar, the keyboard and the command palette all
 /// read the same list, so a command can't be in one and missing from another.
 struct MapCommand: Identifiable {
-    enum Group: Int, CaseIterable { case edit, view, filter, export }
+    enum Group: Int, CaseIterable { case edit, branch, view, fold, filter, export }
 
     let title: String
     let group: Group

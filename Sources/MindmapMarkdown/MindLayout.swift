@@ -62,6 +62,7 @@ struct LaidOutNode: Identifiable {
     let label: String
     let isDone: Bool?          // nil = not a task
     let progress: String?      // "2/5" when there are tasks below
+    let note: String
     let depth: Int
     let side: CGFloat          // +1 right, -1 left, 0 root
     var frame: CGRect
@@ -127,6 +128,7 @@ struct MindLayout {
             let t = TextMeasure.size(n.label, font: look.font(depth), maxWidth: maxTextWidth)
             let p = look.padding(depth)
             let extras = (n.isDone == nil ? 0 : NodeStyle.checkbox + NodeStyle.gap)
+                + (n.note.isEmpty ? 0 : NodeStyle.checkbox + NodeStyle.gap)
                 + (progress(n, depth).map { TextMeasure.size($0, font: look.progressFont).width + NodeStyle.gap } ?? 0)
             let box = CGSize(width: max(t.width + extras + p.width * 2, depth == 0 ? 120 : 44),
                              height: t.height + p.height * 2)
@@ -156,7 +158,7 @@ struct MindLayout {
         var out: [LaidOutNode] = []
         func add(_ n: MindNode, depth: Int, side: CGFloat, x: CGFloat, y: CGFloat, branch: Int, parent: UUID?) {
             let m = measure(n, depth)
-            out.append(LaidOutNode(id: n.id, label: n.label, isDone: n.isDone, progress: progress(n, depth),
+            out.append(LaidOutNode(id: n.id, label: n.label, isDone: n.isDone, progress: progress(n, depth), note: n.note,
                                    depth: depth, side: side,
                                    frame: CGRect(origin: CGPoint(x: x, y: y), size: m.box),
                                    textSize: m.text, branch: branch, parent: parent,

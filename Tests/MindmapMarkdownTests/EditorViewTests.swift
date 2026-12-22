@@ -34,6 +34,70 @@ import XCTest
         window.contentView = nil
     }
 
+    private func show(_ doc: MindMapDocument, _ ui: EditorUIState, width: CGFloat = 1200) -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ContentView(document: doc, ui: ui))
+        window.layoutIfNeeded()
+        settle(0.8)
+        return window
+    }
+
+    private func first<V: NSView>(_ type: V.Type, in view: NSView, where test: (V) -> Bool = { _ in true }) -> V? {
+        if let v = view as? V, test(v) { return v }
+        for sub in view.subviews { if let v = first(type, in: sub, where: test) { return v } }
+        return nil
+    }
+
+    func testTypingANoteStoresItWithTheRightTopic() throws {
+        let doc = MindMapDocument(root: MindNode(title: "Center", children: [MindNode(title: "A", note: "old"), MindNode(title: "B")]))
+        let a = doc.root.children[0].id, b = doc.root.children[1].id
+        let ui = EditorUIState(), window = show(doc, ui)
+        ui.selection = a; settle(0.2)
+        ui.side = .note; settle(0.6)
+        let view = try XCTUnwrap(first(NSTextView.self, in: window.contentView!) { $0.accessibilityLabel() == "Note" })
+        XCTAssertEqual(view.string, "old")
+
+        view.insertText(" and new\n", replacementRange: NSRange(location: 3, length: 0))
+        XCTAssertEqual(doc.root.children[0].note, "old and new", "the first change is stored at once")
+        settle(0.9)
+        XCTAssertEqual(view.string, "old and new\n", "a line break being typed is not taken away")
+        view.insertText("- more", replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
+        view.insertText("!", replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
+        _ = try doc.snapshot(contentType: .markdownText)
+        XCTAssertEqual(doc.root.children[0].note, "old and new\n- more!", "saving includes what was just typed")
+
+        view.insertText("?", replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
+        view.insertText("?", replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
+        ui.selection = b; settle(0.4)
+        XCTAssertEqual(doc.root.children[0].note, "old and new\n- more!??", "switching topics stores the note")
+        XCTAssertEqual(doc.root.children[1].note, "")
+        XCTAssertEqual(view.string, "")
+
+        doc.apply("Elsewhere", undo: nil) { $0.children[1].note = "changed" }
+        settle(0.3)
+        XCTAssertEqual(view.string, "changed", "other changes show up")
+        XCTAssertFalse(window.isVisible)
+        window.contentView = nil
+    }
+
+    func testOptionReturnSplitsATopic() throws {
+        let doc = MindMapDocument(root: MindNode(title: "Center", children: [MindNode(title: "[ ] buy paint")]))
+        let ui = EditorUIState(), window = show(doc, ui)
+        let id = doc.root.children[0].id
+        ui.selection = id; ui.editText = "buy paint"; ui.editing = id
+        settle(0.5)
+        let field = try XCTUnwrap(first(NSTextField.self, in: window.contentView!) { $0.stringValue == "buy paint" })
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.selectedRange = NSRange(location: 3, length: 0)
+        editor.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+        settle(0.3)
+        XCTAssertEqual(doc.root.children.map(\.title), ["[ ] buy", "[ ] paint"])
+        XCTAssertEqual(ui.selection, doc.root.children[1].id)
+        XCTAssertNil(ui.editing)
+        window.contentView = nil
+    }
+
     /// The tab bar makes the top bar taller. An accessory below the title does the same.
     func testBrainDumpFieldClearsATallTopBar() throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 600),

@@ -4,7 +4,7 @@ import AppKit
 /// An AppKit text field, because SwiftUI's TextField always selects all text on focus.
 /// "Type to replace" needs the caret placed after the first typed character instead.
 struct EditorField: NSViewRepresentable {
-    enum Finish { case commit, commitAndAddChild, cancel }
+    enum Finish: Equatable { case commit, commitAndAddChild, cancel, split(at: Int) }
 
     @Binding var text: String
     let font: NSFont
@@ -72,6 +72,8 @@ struct EditorField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)): finish(.commit)
+            // Option-Return, and the Split Topic command.
+            case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): finish(.split(at: textView.selectedRange().location))
             case #selector(NSResponder.insertTab(_:)): finish(.commitAndAddChild)
             case #selector(NSResponder.cancelOperation(_:)): finish(.cancel)
             default: return false
