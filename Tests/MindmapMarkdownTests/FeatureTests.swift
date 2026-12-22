@@ -76,6 +76,19 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(doc.root.arranged.children.count, 2)
     }
 
+    func testAnEmptyInboxTopicIsUsedNotDeleted() {
+        let mine = leaf("Inbox")
+        let doc = MindMapDocument(root: MindNode(title: "M", children: [mine, leaf("A")]))
+        doc.apply("Add", undo: nil) { $0.addToInbox(MindNode(title: "x")) }
+        XCTAssertEqual(doc.root.children.map(\.title), ["A", "Inbox"])
+        XCTAssertEqual(doc.root.children.last?.id, mine.id)
+        // Another topic with the same name survives the inbox being emptied.
+        doc.apply("Add", undo: nil) { $0.children.insert(MindNode(title: "Inbox"), at: 0) }
+        doc.apply("File", undo: nil) { map in let x = map.inbox[0].id; let a = map.children.first { $0.title == "A" }!.id; _ = map.reparent(x, under: a) }
+        XCTAssertEqual(doc.root.children.map(\.title), ["Inbox", "A"])
+        XCTAssertEqual(doc.root.children[1].children.map(\.title), ["x"])
+    }
+
     func testUndoRestoresTheInbox() {
         let doc = MindMapDocument(root: map), undo = UndoManager()
         undo.groupsByEvent = false

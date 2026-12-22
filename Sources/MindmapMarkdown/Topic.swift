@@ -101,15 +101,18 @@ extension MindNode {
     }
 
     mutating func addToInbox(_ node: MindNode) {
-        if let i = inboxIndex { children[i].children.append(node) }
+        // An empty topic called Inbox is put to use rather than joined by a second one.
+        if let i = inboxIndex ?? children.firstIndex(where: { $0.title == Self.inboxTitle }) { children[i].children.append(node) }
         else { children.append(MindNode(title: Self.inboxTitle, children: [node])) }
     }
 
-    /// Keeps the inbox last. Call after changing a map that has or had an inbox: one that
-    /// was just emptied is removed.
-    mutating func tidyInbox() {
-        guard let i = children.firstIndex(where: { $0.title == Self.inboxTitle }) else { return }
-        let box = children.remove(at: i)
-        if !box.children.isEmpty { children.append(box) }
+    /// Keeps the inbox last, and removes it if the change since `previous` emptied it. Other
+    /// topics called Inbox are left alone.
+    mutating func tidyInbox(previous: MindNode) {
+        if let old = previous.inboxIndex.map({ previous.children[$0].id }),
+           let i = children.firstIndex(where: { $0.id == old && $0.title == Self.inboxTitle && $0.children.isEmpty }) {
+            children.remove(at: i)
+        }
+        if let i = inboxIndex { children.append(children.remove(at: i)) }
     }
 }
