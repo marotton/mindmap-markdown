@@ -719,7 +719,7 @@ struct ContentView: View {
             let words = String(node.shown.map { "[]|".contains($0) ? " " : $0 })
             TopicClipboard.write(text: node.blockID.map { id == root.id ? "[[\(map)]]" : "[[\(map)#^\($0)|\(words)]]" } ?? "[[\(map)]]")
         } else {
-            TopicClipboard.write(text: TopicLink(file: file, topic: id == root.id ? nil : node).url.absoluteString)
+            TopicClipboard.write(text: TopicLink(file: file, topic: id == root.id ? nil : node, at: root.indexPath(of: id) ?? []).url.absoluteString)
         }
     }
 

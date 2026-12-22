@@ -132,6 +132,14 @@ for node in ll.nodes where node.depth > 1 { XCTAssertTrue(ll.cards[0].frame.cont
         XCTAssertEqual(saved.place(id: block, title: "Price"), [2, 0]); XCTAssertEqual(saved.place(id: "gone", title: "icon"), [1, 0]); XCTAssertNil(saved.place(id: "gone", title: nil)); XCTAssertNil(saved.place(id: nil, title: "zzz"))
         // Removing a line to it leaves the link working.
         let icon = saved.children[1].children[0].id; saved.connect(icon, to: same); saved.disconnect(icon, block); XCTAssertEqual(saved.find(same)?.blockID, block)
+        // A line's own ID becomes one that stays, and one written by hand is never touched.
+        var lined = n("M", [n("a"), n("b"), n("c ^my-id")]); let a = lined.children[0].id, b = lined.children[1].id, c = lined.children[2].id
+        lined.connect(a, to: b); let made = lined.find(b)!.blockID!; lined.addLinkID(b); let stays = lined.find(b)!.blockID!
+        XCTAssertEqual(stays, "link-" + made); XCTAssertEqual(lined.find(a)?.connections.map(\.target), [stays]); lined.disconnect(a, stays); XCTAssertEqual(lined.find(b)?.blockID, stays)
+        lined.addLinkID(c); lined.connect(a, to: c); lined.disconnect(a, "my-id"); XCTAssertEqual(lined.find(c)?.blockID, "my-id")
+        // Two topics with the same words.
+        let twins = n("M", [n("x", [n("Same")]), n("y", [n("Same")])]), second = TopicLink(file: file, topic: twins.children[1].children[0], at: [1, 0])
+        XCTAssertEqual(second.at, "2.1"); XCTAssertEqual(TopicLink(second.url), second); XCTAssertEqual(twins.place(id: nil, title: "same", at: "2.1"), [1, 0]); XCTAssertEqual(twins.place(id: nil, title: "same", at: "9.9"), [0, 0]); XCTAssertEqual(twins.place(id: nil, title: "same", at: "2"), [0, 0])
         var other = n("M", [n("a"), n("b")]); other.connect(other.children[0].id, to: other.children[1].id); other.disconnect(other.children[0].id, other.children[1].blockID!); XCTAssertNil(other.children[1].blockID)
     }
 

@@ -11,8 +11,11 @@ struct TopicLink: Equatable {
     var id: String?
     /// Finds the topic if the ID is gone.
     var title: String?
+    /// Where it was, such as 1.2, to tell topics with the same words apart.
+    var at: String?
 
-    init(file: URL, topic: MindNode?) {
+    init(file: URL, topic: MindNode?, at place: [Int] = []) {
+        at = place.isEmpty ? nil : place.map { String($0 + 1) }.joined(separator: ".")
         self.file = file.path
         id = topic?.blockID
         title = topic?.shown
@@ -26,13 +29,14 @@ struct TopicLink: Equatable {
         self.file = file
         id = value("id")
         title = value("title")
+        at = value("at")
     }
 
     var url: URL {
         var parts = URLComponents()
         parts.scheme = Self.scheme
         parts.host = "open"
-        parts.queryItems = [URLQueryItem(name: "file", value: file)] + [("id", id), ("title", title)].compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        parts.queryItems = [URLQueryItem(name: "file", value: file)] + [("id", id), ("title", title), ("at", at)].compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
         // A plus sign would be read as a space by some apps, and a bracket ends a Markdown link.
         let text = parts.url!.absoluteString.replacingOccurrences(of: "+", with: "%2B").replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
         return URL(string: text) ?? parts.url!
@@ -40,21 +44,25 @@ struct TopicLink: Equatable {
 }
 
 extension MindNode {
-    /// Gives a topic an ID that links can use, unless it has one.
+    /// Gives a topic an ID that links can use. One made for a line would go away with the line,
+    /// so it's changed into one that stays.
     mutating func addLinkID(_ topic: UUID) {
-        guard let path = indexPath(of: topic), !self[path: path].label.isEmpty, self[path: path].blockID == nil else { return }
-        let known = blockIDs
-        var id = TopicLink.prefix + Connection.newID()
+        guard let path = indexPath(of: topic), !self[path: path].label.isEmpty else { return }
+        let known = blockIDs, old = self[path: path].blockID
+        if let old, !Connection.isMade(old), known[old] == topic { return }
+        var id = TopicLink.prefix + (old ?? Connection.newID())
         while known[id] != nil { id = TopicLink.prefix + Connection.newID() }
         var parts = TitleParts(self[path: path].title)
         parts.blockID = id
         self[path: path].title = parts.title
+        if let old, known[old] == topic { redirectConnections(from: old, to: id) }
     }
 
     /// The place of the topic a link means: by ID, or else by its words.
-    func place(id: String?, title: String?) -> [Int]? {
+    func place(id: String?, title: String?, at: String? = nil) -> [Int]? {
         if let id, let topic = blockIDs[id] { return indexPath(of: topic) }
         guard let wanted = title?.lowercased() else { return nil }
+        if let at, let path = AITools.path(at, in: self), self[path: path].shown.lowercased() == wanted { return path }
         func search(_ n: MindNode, _ path: [Int]) -> [Int]? {
             if n.shown.lowercased() == wanted { return path }
             for (i, child) in n.children.enumerated() { if let found = search(child, path + [i]) { return found } }

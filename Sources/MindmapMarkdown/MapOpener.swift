@@ -67,7 +67,7 @@ import UniformTypeIdentifiers
             say("The map “\(wanted.deletingPathExtension().lastPathComponent)” can’t be found.", "It may have been moved, renamed or deleted since the link was made.")
             return
         }
-        let place = link.id == nil && link.title == nil ? nil : map(in: file)?.place(id: link.id, title: link.title)
+        let place = link.id == nil && link.title == nil ? nil : map(in: file)?.place(id: link.id, title: link.title, at: link.at)
         open(file, topic: place)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }

@@ -142,7 +142,7 @@ import CryptoKit
     /// "0" is the center, "2" its second branch, and "2.1" that branch's first topic.
     static func id(_ path: [Int]) -> String { path.isEmpty ? "0" : path.map { String($0 + 1) }.joined(separator: ".") }
 
-    static func path(_ id: String, in root: MindNode) -> [Int]? {
+    nonisolated static func path(_ id: String, in root: MindNode) -> [Int]? {
         if id == "0" { return [] }
         var node = root, path: [Int] = []
         for part in id.split(separator: ".", omittingEmptySubsequences: false) {
@@ -323,7 +323,7 @@ import CryptoKit
     /// Works without changing the map: a topic that has no ID yet is found by its words.
     private func link(_ input: Input) throws -> JSON {
         let file = try find(input), root = try load(file), path = try topic(input, "topic", in: root, required: false) ?? []
-        return ["map": name(file), "title": root[path: path].shown, "url": TopicLink(file: file, topic: path.isEmpty ? nil : root[path: path]).url.absoluteString]
+        return ["map": name(file), "title": root[path: path].shown, "url": TopicLink(file: file, topic: path.isEmpty ? nil : root[path: path], at: path).url.absoluteString]
     }
 
     // MARK: Showing
