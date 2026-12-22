@@ -1,0 +1,79 @@
+{
+  "formatVersion": 1,
+  "id": "console",
+  "name": "Console",
+  "order": 2,
+  "type": {
+    "root": {
+      "family": "monospaced",
+      "size": 16,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "monospaced",
+      "size": 14,
+      "weight": "semibold"
+    },
+    "topic": {
+      "family": "monospaced",
+      "size": 13,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 3,
+    "branch": 3,
+    "topic": 3
+  },
+  "lines": {
+    "shape": "elbow",
+    "root": 1.5,
+    "branch": 1.5,
+    "topic": 1.5,
+    "deep": 1.5
+  },
+  "branchStyle": "solid",
+  "topicStyle": "boxed",
+  "light": {
+    "background": [
+      "#F4F6F3"
+    ],
+    "root": [
+      "#17201A"
+    ],
+    "rootText": "#F4F6F3",
+    "branches": [
+      "#0B6B3A",
+      "#28577C",
+      "#7A5200",
+      "#8A3430",
+      "#5D4A86"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#17201A",
+    "muted": "#56635A",
+    "accent": "#17201A",
+    "line": "#C3CCC4"
+  },
+  "dark": {
+    "background": [
+      "#0E1411"
+    ],
+    "root": [
+      "#DFE9E2"
+    ],
+    "rootText": "#0E1411",
+    "branches": [
+      "#5FD38D",
+      "#7FB8E6",
+      "#E2B85C",
+      "#F0938C",
+      "#B9A5EA"
+    ],
+    "branchText": "#04140A",
+    "text": "#DFE9E2",
+    "muted": "#8FA197",
+    "accent": "#DFE9E2",
+    "line": "#2C3932"
+  }
+}

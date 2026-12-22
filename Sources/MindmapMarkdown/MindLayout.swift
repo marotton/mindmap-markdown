@@ -1,26 +1,55 @@
 import AppKit
 
-/// Visual style per depth. Root = gradient pill, level 1 = coloured pill,
-/// level 2+ = text sitting on a branch-coloured underline that the edges flow into.
-enum NodeStyle {
-    static func font(_ depth: Int) -> NSFont {
-        switch depth {
-        case 0: return .systemFont(ofSize: 22, weight: .bold)
-        case 1: return .systemFont(ofSize: 16, weight: .semibold)
-        default: return .systemFont(ofSize: 14, weight: .regular)
-        }
+/// The parts of a theme that affect size and shape, by depth: 0 = center, 1 = main branch,
+/// 2 and deeper = topic.
+struct NodeStyle: Equatable {
+    let file: ThemeFile
+    private let fonts: [NSFont]
+
+    init(_ file: ThemeFile) {
+        self.file = file
+        fonts = [file.type.root, file.type.branch, file.type.topic].map(Self.font)
     }
-    static func padding(_ depth: Int) -> CGSize {
+
+    static let maxTextWidth: CGFloat = 240
+
+    func font(_ depth: Int) -> NSFont { fonts[min(depth, 2)] }
+
+    func padding(_ depth: Int) -> CGSize {
         switch depth {
         case 0: return CGSize(width: 28, height: 16)
         case 1: return CGSize(width: 16, height: 9)
-        default: return CGSize(width: 6, height: 5)
+        default: return file.topicStyle == .underline ? CGSize(width: 6, height: 5) : CGSize(width: 8, height: 5)
         }
     }
-    static let maxTextWidth: CGFloat = 240
-    static func isUnderlined(_ depth: Int) -> Bool { depth >= 2 }
-    /// Branch thickness where an edge *ends* at a node of this depth.
-    static func thickness(_ depth: Int) -> CGFloat { depth <= 1 ? 3.5 : depth == 2 ? 2.2 : 1.6 }
+    func isUnderlined(_ depth: Int) -> Bool { depth >= 2 && file.topicStyle == .underline }
+    /// Line width where a line *ends* at a node of this depth.
+    func thickness(_ depth: Int) -> CGFloat {
+        depth <= 1 ? file.lines.branch : depth == 2 ? file.lines.topic : file.lines.deep
+    }
+    func corner(_ depth: Int, height: CGFloat) -> CGFloat {
+        let c = depth == 0 ? file.corners.root : depth == 1 ? file.corners.branch : file.corners.topic
+        return min(c, height / 2)
+    }
+
+    private static func font(_ face: ThemeFile.Face) -> NSFont {
+        let weight: NSFont.Weight
+        switch face.weight {
+        case .regular: weight = .regular
+        case .medium: weight = .medium
+        case .semibold: weight = .semibold
+        case .bold: weight = .bold
+        }
+        switch face.family {
+        case "system": return .systemFont(ofSize: face.size, weight: weight)
+        case "monospaced": return .monospacedSystemFont(ofSize: face.size, weight: weight)
+        default:
+            let d = NSFontDescriptor(fontAttributes: [.family: face.family, .traits: [NSFontDescriptor.TraitKey.weight: weight]])
+            guard let font = NSFont(descriptor: d, size: face.size), font.familyName == face.family
+            else { return .systemFont(ofSize: face.size, weight: weight) }
+            return font
+        }
+    }
 }
 
 struct LaidOutNode: Identifiable {
@@ -34,9 +63,10 @@ struct LaidOutNode: Identifiable {
     let parent: UUID?
     let childCount: Int
     let hiddenCount: Int       // descendants hidden by folding
+    let underlined: Bool
 
     /// Point where edges attach: vertical centre for pills, the underline for plain topics.
-    var anchorY: CGFloat { NodeStyle.isUnderlined(depth) ? frame.maxY : frame.midY }
+    var anchorY: CGFloat { underlined ? frame.maxY : frame.midY }
     var farX: CGFloat { side < 0 ? frame.minX : frame.maxX }
     var nearX: CGFloat { side < 0 ? frame.maxX : frame.minX }
 }
@@ -50,14 +80,14 @@ struct MindLayout {
 
     static let padding: CGFloat = 140
 
-    init(root: MindNode, style: LayoutStyle) {
+    init(root: MindNode, style: LayoutStyle, look: NodeStyle) {
         var heights: [UUID: CGFloat] = [:]
         var sizes: [UUID: (box: CGSize, text: CGSize)] = [:]
 
         func measure(_ n: MindNode, _ depth: Int) -> (box: CGSize, text: CGSize) {
             if let s = sizes[n.id] { return s }
-            let t = TextMeasure.size(n.title, depth: depth)
-            let p = NodeStyle.padding(depth)
+            let t = TextMeasure.size(n.title, font: look.font(depth))
+            let p = look.padding(depth)
             let box = CGSize(width: max(t.width + p.width * 2, depth == 0 ? 120 : 44),
                              height: t.height + p.height * 2)
             sizes[n.id] = (box, t)
@@ -90,7 +120,8 @@ struct MindLayout {
                                                  width: m.box.width, height: m.box.height),
                                    textSize: m.text, branch: branch, parent: parent,
                                    childCount: n.children.count,
-                                   hiddenCount: n.collapsed ? n.descendantCount : 0))
+                                   hiddenCount: n.collapsed ? n.descendantCount : 0,
+                                   underlined: look.isUnderlined(depth)))
             let kids = visibleChildren(n)
             placeGroup(kids, depth: depth + 1, side: side,
                        nearX: nearX + side * (m.box.width + hGap(depth)),
@@ -114,7 +145,7 @@ struct MindLayout {
                                              width: rm.box.width, height: rm.box.height),
                                textSize: rm.text, branch: -1, parent: nil,
                                childCount: root.children.count,
-                               hiddenCount: root.collapsed ? root.descendantCount : 0))
+                               hiddenCount: root.collapsed ? root.descendantCount : 0, underlined: false))
 
         // Split first-level branches: fill the right side until it carries half the weight.
         let kids = visibleChildren(root)
@@ -145,10 +176,9 @@ struct MindLayout {
 enum TextMeasure {
     nonisolated(unsafe) private static var cache: [String: CGSize] = [:]
 
-    static func size(_ text: String, depth: Int, maxWidth: CGFloat = NodeStyle.maxTextWidth) -> CGSize {
-        let key = "\(min(depth, 2))|\(maxWidth)|\(text)"
+    static func size(_ text: String, font: NSFont, maxWidth: CGFloat = NodeStyle.maxTextWidth) -> CGSize {
+        let key = "\(font.fontName)|\(font.pointSize)|\(maxWidth)|\(text)"
         if let s = cache[key] { return s }
-        let font = NodeStyle.font(depth)
         let sample = text.isEmpty ? " " : text
         let r = (sample as NSString).boundingRect(
             with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude),

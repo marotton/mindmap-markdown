@@ -1,0 +1,71 @@
+{
+  "formatVersion": 1,
+  "id": "hairline",
+  "name": "Hairline",
+  "order": 1,
+  "type": {
+    "root": {
+      "family": "Helvetica Neue",
+      "size": 20,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "Helvetica Neue",
+      "size": 15,
+      "weight": "bold"
+    },
+    "topic": {
+      "family": "Helvetica Neue",
+      "size": 14,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 0,
+    "branch": 0,
+    "topic": 0
+  },
+  "lines": {
+    "shape": "elbow",
+    "root": 1.2,
+    "branch": 1.2,
+    "topic": 1.2,
+    "deep": 1.2
+  },
+  "branchStyle": "text",
+  "topicStyle": "plain",
+  "light": {
+    "background": [
+      "#FFFFFF"
+    ],
+    "root": [
+      "#111111"
+    ],
+    "rootText": "#FFFFFF",
+    "branches": [
+      "#C41F0D"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#111111",
+    "muted": "#666666",
+    "accent": "#111111",
+    "line": "#D6D6D6"
+  },
+  "dark": {
+    "background": [
+      "#121212"
+    ],
+    "root": [
+      "#F3F3F3"
+    ],
+    "rootText": "#121212",
+    "branches": [
+      "#FF5A45"
+    ],
+    "branchText": "#000000",
+    "text": "#F3F3F3",
+    "muted": "#A0A0A0",
+    "accent": "#F3F3F3",
+    "line": "#373737"
+  }
+}
