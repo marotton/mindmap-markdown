@@ -31,7 +31,19 @@ import XCTest
         XCTAssertTrue(CGRect(origin: .zero, size: l.size).contains(l.columns.last!.frame))
         // Long words stay inside the card.
         let long = n("M", [n("C", [n("[ ] " + String(repeating: "wordy ", count: 30), [n(String(repeating: "deep ", count: 30))], note: "x")])]), ll = MindLayout(root: long, style: .board, look: look)
-        for node in ll.nodes where node.depth > 1 { XCTAssertTrue(ll.cards[0].frame.contains(node.frame)); XCTAssertLessThanOrEqual(node.textSize.width + 14 + 14 + 16 + 16, node.frame.width + 1, "room for the checkbox and note") }
+for node in ll.nodes where node.depth > 1 { XCTAssertTrue(ll.cards[0].frame.contains(node.frame)) }
+        // The worst case: every icon, on every level.
+        func deep(_ level: Int) -> MindNode { n("[ ] [[Map|link]] " + String(repeating: "wordy ", count: 12), level == 0 ? [n("[x] z")] : [deep(level - 1)], note: "x") }
+        for theme in ThemeLibrary.all {
+            let look = Theme(theme, dark: false).look, all = MindLayout(root: n("M", [deep(8)]), style: .board, look: look)
+            for node in all.nodes where node.depth > 0 {
+                let icons = [node.isDone != nil, !node.links.isEmpty, !node.note.isEmpty].filter { $0 }.count
+                let count = node.progress.map { TextMeasure.size($0, font: look.progressFont).width + NodeStyle.gap } ?? 0
+                let used = node.textSize.width + CGFloat(icons) * (NodeStyle.checkbox + NodeStyle.gap) + count + look.padding(node.depth).width * 2
+                XCTAssertLessThanOrEqual(used, node.frame.width, "\(theme.name), level \(node.depth)")
+                XCTAssertTrue(all.columns[0].frame.contains(node.frame))
+            }
+        }
         XCTAssertTrue(MindLayout(root: n("Empty"), style: .board, look: look).columns.isEmpty)
         try shoot(MapCanvas(layout: l, theme: Theme(ThemeLibrary.named("signal"), dark: false)).background(Color(hex: "#FAFAF8")!), l.size, "board-light")
         try shoot(ZStack { MapCanvas(layout: l, theme: Theme(ThemeLibrary.named("signal"), dark: true), selection: id("Price"), tints: [id("Write the page #web"): .green]) }.background(Color.black), l.size, "board-dark")

@@ -100,6 +100,9 @@ struct MindLayout {
     static let padding: CGFloat = 140
     static let indent: CGFloat = 28
     static let columnWidth: CGFloat = 264
+    private static func shift(_ depth: Int) -> CGFloat { CGFloat(min(max(depth - 2, 0), 4)) * 14 }
+    /// How wide a topic is on the board: a heading, or a row on a card.
+    private static func rowWidth(_ depth: Int) -> CGFloat { columnWidth - 20 - (depth > 1 ? 12 + shift(depth) : 0) }
 
     /// Where something dropped on the board goes: which topic it goes under, and what it goes
     /// in front of. `nil` when that's outside the columns.
@@ -166,12 +169,14 @@ struct MindLayout {
 
         func measure(_ n: MindNode, _ depth: Int) -> (box: CGSize, text: CGSize) {
             if let s = sizes[n.id] { return s }
-            let t = TextMeasure.size(n.shown, font: look.font(depth), maxWidth: maxTextWidth)
             let p = look.padding(depth)
             let extras = (n.isDone == nil ? 0 : NodeStyle.checkbox + NodeStyle.gap)
                 + (n.links.isEmpty ? 0 : NodeStyle.checkbox + NodeStyle.gap)
                 + (n.note.isEmpty ? 0 : NodeStyle.checkbox + NodeStyle.gap)
                 + (progress(n, depth).map { TextMeasure.size($0, font: look.progressFont).width + NodeStyle.gap } ?? 0)
+            // On the board, words get what's left of the card after the indent and the icons.
+            let room = style == .board && depth > 0 ? max(48, Self.rowWidth(depth) - p.width * 2 - extras - 3) : maxTextWidth
+            let t = TextMeasure.size(n.shown, font: look.font(depth), maxWidth: room)
             let box = CGSize(width: max(t.width + extras + p.width * 2, depth == 0 ? 120 : 44),
                              height: t.height + p.height * 2)
             sizes[n.id] = (box, t)
@@ -268,15 +273,15 @@ struct MindLayout {
             for k in kids {
                 let head = measure(k, 1).box, branch = branchIndex[k.id] ?? 0
                 add(k, depth: 1, side: 1, x: x + inner, y: top + inner, branch: branch, parent: root.id)
-                out[out.count - 1].frame.size.width = Self.columnWidth - inner * 2
+                out[out.count - 1].frame.size.width = Self.rowWidth(1)
                 var y = top + inner + head.height + 12
                 for card in visibleChildren(k) {
                     let start = y
                     y += 6
                     func row(_ n: MindNode, _ depth: Int, _ parent: UUID) {
-                        let shift = CGFloat(min(depth - 2, 5)) * 14
+                        let shift = Self.shift(depth)
                         add(n, depth: depth, side: 1, x: x + inner + 6 + shift, y: y, branch: branch, parent: parent)
-                        out[out.count - 1].frame.size.width = Self.columnWidth - inner * 2 - 12 - shift
+                        out[out.count - 1].frame.size.width = Self.rowWidth(depth)
                         out[out.count - 1].fills = true
                         y += measure(n, depth).box.height + 2
                         visibleChildren(n).forEach { row($0, depth + 1, n.id) }
