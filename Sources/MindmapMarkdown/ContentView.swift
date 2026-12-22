@@ -15,6 +15,7 @@ struct ContentView: View {
     @AppStorage("startWithBrainDump") private var startWithBrainDump = true
 
     @StateObject private var ui: EditorUIState
+    @StateObject private var index = MapIndex()
     @FocusState private var canvasFocused: Bool
 
     /// Tests pass in their own state to drive the editor.
@@ -45,7 +46,7 @@ struct ContentView: View {
     private func editor(topBar: CGFloat) -> some View {
         HStack(spacing: 0) {
             if ui.showInbox {
-                InboxPanel(items: root.inbox, target: fileTarget.label, theme: theme, topBar: topBar, draft: $ui.thought,
+                InboxPanel(items: root.inbox, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
@@ -59,7 +60,7 @@ struct ContentView: View {
         .inspector(isPresented: Binding(get: { ui.side != nil }, set: { if !$0 { closeSide() } })) {
             Group {
                 if ui.side == .note {
-                    NotePanel(title: ui.selection.flatMap { root.find($0)?.label },
+                    NotePanel(title: ui.selection.flatMap { root.find($0)?.shown },
                               text: Binding(get: { ui.noteDraft }, set: typeNote), focusRequest: ui.noteFocus, close: closeSide)
                 } else {
                     SourcePanel(markdown: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
@@ -87,8 +88,13 @@ struct ContentView: View {
             }
             guard window != nil, !ui.didOpen else { return }
             ui.didOpen = true
+            if let path = MapOpener.takeTopic(for: fileURL) { reveal(path) }
             if isNew && startWithBrainDump { showInbox() } else if !root.inbox.isEmpty { ui.showInbox = true }
         })
+        .onReceive(NotificationCenter.default.publisher(for: MapOpener.reveal)) { note in
+            guard let url = note.object as? URL, url == fileURL?.standardizedFileURL else { return }
+            if let path = MapOpener.takeTopic(for: url) { reveal(path) }
+        }
         .onChange(of: autoHideToolbar) { _, on in ui.chrome.enabled = on }
         .onChange(of: root.title) { _, title in
             if nameFileAfterRoot { FileNameSync.sync(window: ui.window, title: title) }
@@ -253,6 +259,7 @@ struct ContentView: View {
             toggleFold: { id in ui.selection = id; toggleFold(id); canvasFocused = true },
             toggleDone: { id in toggleDone(id); canvasFocused = true },
             openNote: { id in ui.selection = id; editNote() },
+            openLink: follow,
             dragChanged: { id, offset, location in
                 ui.drag = DragState(id: id, offset: offset)
                 ui.dropTarget = dropCandidate(at: location, dragging: id, layout: layout)
@@ -457,6 +464,25 @@ struct ContentView: View {
 
     // MARK: Commands
 
+    private var fileURL: URL? {
+        ui.window.flatMap { NSDocumentController.shared.document(for: $0)?.fileURL }
+    }
+
+    private func follow(_ link: MapLink) {
+        commitNote()
+        MapOpener.follow(link, from: fileURL)
+    }
+
+    /// Selects a topic by its place in the file. Search only finds arranged topics and the inbox.
+    private func reveal(_ path: [Int]) {
+        var node = root
+        for i in path {
+            guard node.children.indices.contains(i) else { return }
+            node = node.children[i]
+        }
+        if root.arranged.find(node.id) != nil { reveal(node.id) } else { ui.showInbox = true }
+    }
+
     /// The visible topic right after this one, in the same list.
     private func hasNext(_ id: UUID) -> Bool {
         let map = root.arranged
@@ -503,6 +529,10 @@ struct ContentView: View {
             MapCommand(title: ui.focusMode ? "Turn Off Focus" : "Focus on Selected Branch", group: .view,
                        key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
         ]
+        for (i, link) in (node?.links ?? []).enumerated() where !list.contains(where: { $0.title == "Open “\(link.shown)”" }) {
+            list.append(MapCommand(title: "Open “\(link.shown)”", group: .link,
+                                   key: i == 0 ? key("l", [.command, .option]) : nil) { follow(link) })
+        }
         for (i, s) in LayoutStyle.allCases.enumerated() {
             list.append(MapCommand(title: "\(s.label) View", group: .view, key: key(KeyEquivalent(Character("\(i + 1)")))) { styleRaw = s.rawValue })
         }
@@ -529,6 +559,7 @@ struct ContentView: View {
         ui.paletteQuery = ""
         ui.paletteRow = 0
         ui.showPalette = true
+        index.refresh(for: fileURL)
     }
 
     private var palette: some View {
@@ -537,11 +568,21 @@ struct ContentView: View {
         }
         var topics: [CommandPalette.Entry] = []
         func visit(_ n: MindNode) {
-            topics.append(.init(id: n.id.uuidString, title: n.label, detail: "Go to topic") { reveal(n.id) })
+            topics.append(.init(id: n.id.uuidString, title: n.shown, detail: "Go to topic") { reveal(n.id) })
             n.children.forEach(visit)
         }
         if !ui.paletteQuery.isEmpty { visit(root.arranged) }
-        return CommandPalette(entries: actions + topics, query: $ui.paletteQuery, highlighted: $ui.paletteRow) {
+        var others: [CommandPalette.Entry] = []
+        if ui.paletteQuery.count > 1 {
+            let here = fileURL?.standardizedFileURL
+            others = MapLibrary.search(ui.paletteQuery, in: index.maps.filter { $0.file.standardizedFileURL != here }).map { hit in
+                .init(id: hit.file.path + "\(hit.path)", title: hit.title, detail: hit.file.deletingPathExtension().lastPathComponent) {
+                    commitNote()
+                    MapOpener.open(hit.file, topic: hit.path)
+                }
+            }
+        }
+        return CommandPalette(entries: actions + topics, found: others, query: $ui.paletteQuery, highlighted: $ui.paletteRow) {
             ui.showPalette = false
             canvasFocused = true
         }

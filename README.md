@@ -25,12 +25,13 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Four views.** Two-sided, right, top-down and outline.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
+- **Links.** `[[Another map]]` on a topic opens that map with a click.
 - **Focus.** Fade everything except the branch you're working on.
 - **Keyboard first.** Every command is in the command palette (**⌘K**).
 - **Eight themes.** Three of them follow your Mac's light or dark appearance.
 - **Safe with your other notes.** It only opens files marked as mind maps.
 - **Mermaid viewer.** See the charts in any note without changing it.
-- **Export** to PNG, PDF or OPML.
+- **Import** OPML and FreeMind, and **export** PNG, PDF or OPML.
 
 ## Install
 
@@ -101,7 +102,8 @@ same name, so installing one replaces the other.
 
 | To do this | Press |
 |---|---|
-| Find any command or topic | **⌘K** |
+| Find any command, or a topic in any of your maps | **⌘K** |
+| Open the map a topic links to | **⌥⌘L** |
 | Move between topics | **Arrow keys** |
 | Fold or unfold a topic | **Space** |
 | Show only 1, 2 or 3 levels | **⌥⌘1** to **⌥⌘3** |
@@ -121,6 +123,7 @@ same name, so installing one replaces the other.
 | To do this | Press |
 |---|---|
 | New map, open, save | **⌘N**, **⌘O**, **⌘S** |
+| Import OPML or FreeMind | **⇧⌘O** |
 | View the Mermaid charts in a note | **⇧⌘M** |
 | Settings | **⌘,** |
 
@@ -131,6 +134,7 @@ same name, so installing one replaces the other.
 | Rename a topic | Double-click it |
 | Move a topic to another branch | Drag it onto the new parent |
 | Complete a task | Click its checkbox |
+| Open a linked map | Click the arrow icon on the topic |
 | Open a note | Click the lines icon on the topic, or rest the mouse on it to read |
 | Fold or unfold | Click the small bubble at the end of the topic |
 | File a thought | Click it in the panel, or drag it onto a topic |
@@ -178,6 +182,14 @@ in the panel, not on the map.
 too. If a line in a note would mean something else in Markdown, such as `- like this`, the app saves
 it with a backslash in front so it stays part of the note.
 
+**Links.** Type `[[name]]` in a topic, or `[[name|other words]]` to show something else. The app looks
+next to the current map first, then through the rest of your Obsidian vault, or the map's folder if
+it isn't in a vault. If there's no such map it offers to create one. `[[folder/name]]` works too. A link to an ordinary note
+opens it in Obsidian or shows it in the Finder.
+
+**Search.** **⌘K** also looks at topics and notes in your other maps, in the same vault or folder.
+Files that iCloud hasn't downloaded are left out.
+
 **Tags.** Type `#tag` in any topic, then choose it from the tag button to fade everything else.
 
 **Folding.** Folding changes only the view, so a map always opens with everything showing.
@@ -187,6 +199,9 @@ back, or keep it visible with **Settings ▸ Hide the top bar automatically**.
 
 **Mermaid charts.** **File ▸ View Mermaid Charts…** draws every ` ```mermaid ` chart in a note, or a
 `.mmd` or `.mermaid` file. The file is only read, and the charts can't use the network.
+
+**Import.** **File ▸ Import OPML or FreeMind…** makes a new map from the file, with its notes and tasks.
+Colors, icons and pictures aren't brought over.
 
 **Export.** Use the share button. OPML opens in most outliners and mind map apps.
 
@@ -291,6 +306,9 @@ swift test               # run the tests (needs Xcode)
 | `EditorField.swift`, `CommandField.swift` | Text fields that hand special keys to the app |
 | `Preferences.swift` | The Settings window |
 | `Exporter.swift` | PNG, PDF and OPML |
+| `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
+| `MapLibrary.swift` | Finds and searches the other maps |
+| `MapImporter.swift` | Reads OPML and FreeMind |
 | `MermaidCharts.swift`, `MermaidViewer.swift` | Finds charts in a note and draws them |
 | `Mermaid/` | Mermaid 13.0.0, unmodified from npm, with its license |
 | `FileNameSync.swift` | Keeps the file name equal to the center of the map |

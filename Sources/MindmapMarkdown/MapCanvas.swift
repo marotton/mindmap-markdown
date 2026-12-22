@@ -7,6 +7,7 @@ struct MapActions {
     var toggleFold: (UUID) -> Void
     var toggleDone: (UUID) -> Void
     var openNote: (UUID) -> Void
+    var openLink: (MapLink) -> Void
     var dragChanged: (UUID, CGSize, CGPoint) -> Void
     var dragEnded: (UUID, CGPoint) -> Void
 }
@@ -39,7 +40,7 @@ struct MapCanvas: View {
                          isDropTarget: node.id == dropTarget,
                          hideText: node.id == editing,
                          toggleDone: actions.map { a in { a.toggleDone(node.id) } },
-                         openNote: actions.map { a in { a.openNote(node.id) } })
+                         openNote: actions.map { a in { a.openNote(node.id) } }, openLink: actions?.openLink)
                     .frame(width: node.frame.width, height: node.frame.height)
                     .modifier(NodeInteraction(node: node, actions: actions))
                     .offset(drag?.id == node.id ? drag!.offset : .zero)
@@ -154,6 +155,7 @@ struct NodeView: View {
     let hideText: Bool
     var toggleDone: (() -> Void)? = nil
     var openNote: (() -> Void)? = nil
+    var openLink: ((MapLink) -> Void)? = nil
 
     private var textColor: Color {
         switch node.depth {
@@ -192,7 +194,8 @@ struct NodeView: View {
     private var spoken: String {
         [node.label, node.isDone.map { $0 ? "done" : "to do" },
          node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" },
-         node.note.isEmpty ? nil : "has a note"]
+         node.note.isEmpty ? nil : "has a note",
+         node.links.isEmpty ? nil : "links to " + node.links.map(\.shown).joined(separator: " and ")]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -208,6 +211,14 @@ struct NodeView: View {
             .multilineTextAlignment(node.depth <= 1 ? .center : .leading)
             .frame(width: node.textSize.width, height: node.textSize.height,
                    alignment: node.depth <= 1 ? .center : .leading)
+            if let link = node.links.first {
+                Image(systemName: "arrow.up.right.square").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(node.depth <= 1 ? textColor : theme.branch(node.branch))
+                    .frame(width: NodeStyle.checkbox, height: NodeStyle.checkbox)
+                    .contentShape(Rectangle().inset(by: -4))
+                    .highPriorityGesture(TapGesture().onEnded { openLink?(link) }, including: openLink == nil ? .none : .all)
+                    .help("Open “\(link.shown)”")
+            }
             if !node.note.isEmpty {
                 Image(systemName: "text.alignleft").font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(node.depth <= 1 ? textColor : theme.muted)
