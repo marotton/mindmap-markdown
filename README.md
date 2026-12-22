@@ -22,6 +22,9 @@
 >   and leaves the file untouched.
 > - It keeps task boxes (`[ ]` and `[x]`) instead of removing them.
 >
+> It also adds a brain dump panel, top-down and outline views, focus, clickable tasks, tags, a
+> command palette, PDF and OPML export, a Settings window and three themes.
+>
 > See the [changelog](CHANGELOG.md) for everything that differs from the original.
 >
 > There are no downloads for this fork; [build it yourself](#install--the-easy-way-download).
@@ -233,6 +236,13 @@ That's the whole rhythm: **Tab** to go deeper, **Return** for the next idea, and
 | Move between ideas | **← → ↑ ↓** |
 | Move an idea up / down in its list | **⌘↑** / **⌘↓** |
 | Undo / redo | **⌘Z** / **⇧⌘Z** |
+| Find any command or idea | **⌘K** |
+| Show the brain dump panel | **⌘B** |
+| Turn an idea into a task, or back | **⌘L** |
+| Mark a task done | **⌘ Return** (or click its checkbox) |
+| Focus on the selected branch | **⇧⌘F** |
+| Two-sided, right, top-down, outline view | **⌘1** to **⌘4** |
+| Settings | **⌘,** |
 | Zoom in / out | **⌘ =** / **⌘ −** (or pinch on the trackpad) |
 | Fit the whole map in the window | **⌘ 9** |
 | Back to normal size | **⌘ 0** |
@@ -253,6 +263,11 @@ That's the whole rhythm: **Tab** to go deeper, **Return** for the next idea, and
 
 ## Handy features
 
+- **Empty your head first.** The brain dump panel (**⌘B**) takes thoughts in any order. Click one
+  to file it under the selected idea, or drag it onto the map. Unfiled thoughts are saved in the
+  file under `## Inbox`.
+- **Tasks and tags.** Tasks are saved as `- [ ]` and `- [x]`, and tags as `#tag`, so Obsidian and
+  other Markdown apps understand them too.
 - **Fold away detail.** Press **Space** on an idea to tuck its branches away. A small bubble shows
   how many ideas are hidden; press **Space** again (or click the bubble) to bring them back. Folding only changes the view,
   so a map always opens with every branch showing.
@@ -262,7 +277,7 @@ That's the whole rhythm: **Tab** to go deeper, **Return** for the next idea, and
 - **File name follows your big idea.** Rename the central idea and the file on your Mac is renamed
   to match. (Turn this off with Palette button ▸ **Name File After Central Topic**.)
 - **Save as a picture.** Click the **share** button in the top bar to export the map as a
-  high-resolution PNG — perfect for slides, chats or printing.
+  PNG, a PDF, or an OPML outline that other mind map apps can open.
 - **Autosave.** Like other Mac apps, your work is saved as you go, and **File ▸ Revert To** lets
   you go back to an earlier version.
 - **Shortcut reminder.** The little bar at the bottom of the window lists the main keys. Hide it
@@ -363,7 +378,12 @@ type: mindmap
 | `MarkdownCodec.swift` | Markdown ⇄ tree |
 | `MindMapDocument.swift` | `ReferenceFileDocument`, explicit undo |
 | `Theme.swift`, `Themes/*.json` | loads themes; one JSON file each, format in `design-system/MASTER.md` |
-| `MindLayout.swift` | measures text, places topics (balanced left/right tree) |
+| `MindLayout.swift` | measures text, places topics for every view |
+| `Topic.swift` | tasks, tags, progress, focus and inbox, read from topic titles |
+| `MapCommand.swift` | the one command list behind the Map menu, shortcuts and palette |
+| `InboxPanel.swift` | the brain dump panel |
+| `Preferences.swift` | the Settings window |
+| `Exporter.swift` | PNG, PDF and OPML |
 | `MapCanvas.swift` | tapered Bézier branches in one `Canvas`, topic views, fold badges |
 | `FileNameSync.swift` | keeps the file name equal to the central topic (`NSDocument.move`) |
 | `ChromeAutoHider.swift` | fades the whole title bar out / in on hover |

@@ -5,6 +5,7 @@ struct MapActions {
     var select: (UUID) -> Void
     var edit: (UUID) -> Void
     var toggleFold: (UUID) -> Void
+    var toggleDone: (UUID) -> Void
     var dragChanged: (UUID, CGSize, CGPoint) -> Void
     var dragEnded: (UUID, CGPoint) -> Void
 }
@@ -20,6 +21,10 @@ struct MapCanvas: View {
     var dropTarget: UUID? = nil
     var drag: DragState? = nil
     var actions: MapActions? = nil
+    /// Topics to show at full strength while focusing or filtering. `nil` = all of them.
+    var bright: Set<UUID>? = nil
+
+    private func opacity(_ id: UUID) -> Double { bright?.contains(id) == false ? 0.15 : 1 }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -31,11 +36,12 @@ struct MapCanvas: View {
                 NodeView(node: node, theme: theme,
                          selected: node.id == selection && editing == nil,
                          isDropTarget: node.id == dropTarget,
-                         hideText: node.id == editing)
+                         hideText: node.id == editing,
+                         toggleDone: actions.map { a in { a.toggleDone(node.id) } })
                     .frame(width: node.frame.width, height: node.frame.height)
                     .modifier(NodeInteraction(node: node, actions: actions))
                     .offset(drag?.id == node.id ? drag!.offset : .zero)
-                    .opacity(drag?.id == node.id ? 0.75 : 1)
+                    .opacity(drag?.id == node.id ? 0.75 : opacity(node.id))
                     .zIndex(drag?.id == node.id ? 10 : 0)
                     .position(x: node.frame.midX, y: node.frame.midY)
             }
@@ -44,6 +50,7 @@ struct MapCanvas: View {
                 FoldBadge(node: node, color: node.depth == 0 ? theme.accent : theme.branch(node.branch),
                           textColor: node.depth == 0 ? theme.rootText : theme.branchText)
                     .onTapGesture { actions?.toggleFold(node.id) }
+                    .opacity(opacity(node.id))
                     .position(x: node.side < 0 ? node.frame.minX - 13 : node.frame.maxX + 13,
                               y: node.anchorY)
             }
@@ -55,10 +62,40 @@ struct MapCanvas: View {
         n.hiddenCount > 0 || (actions != nil && n.id == selection && n.childCount > 0 && editing == nil)
     }
 
+    /// Top-down and outline: a vertical line under each parent with a turn to each child.
+    private func drawListEdges(_ ctx: GraphicsContext) {
+        let look = theme.look
+        func stroke(_ points: [CGPoint], _ color: Color, _ width: CGFloat) {
+            ctx.stroke(Path { $0.addLines(points) }, with: .color(color), style: StrokeStyle(lineWidth: width, lineJoin: .round))
+        }
+        guard let root = layout.nodes.first else { return }
+        let columns = layout.nodes.filter { $0.depth == 1 }
+        if layout.style == .topDown, let first = columns.first, let last = columns.last {
+            let bar = root.frame.maxY + 28
+            stroke([CGPoint(x: root.frame.midX, y: root.frame.midY), CGPoint(x: root.frame.midX, y: bar)], theme.muted, 2)
+            stroke([CGPoint(x: min(first.frame.midX, root.frame.midX), y: bar),
+                    CGPoint(x: max(last.frame.midX, root.frame.midX), y: bar)], theme.muted, 2)
+        }
+        // Later siblings first, so a faded line never covers a bright one on the shared stretch.
+        for node in layout.nodes.sorted(by: { opacity($0.id) < opacity($1.id) }) {
+            guard let parent = layout[node.parent] else { continue }
+            let color = theme.branch(node.branch).opacity(opacity(node.id)), width = look.thickness(node.depth)
+            if layout.style == .topDown && node.depth == 1 {
+                stroke([CGPoint(x: node.frame.midX, y: root.frame.maxY + 28), CGPoint(x: node.frame.midX, y: node.frame.midY)], color, width)
+            } else {
+                let x = parent.frame.minX + 12
+                stroke([CGPoint(x: x, y: parent.frame.maxY), CGPoint(x: x, y: node.frame.midY),
+                        CGPoint(x: node.frame.minX, y: node.frame.midY)], node.depth == 1 ? theme.muted.opacity(opacity(node.id)) : color,
+                       node.depth == 1 ? look.thickness(2) : width)
+            }
+        }
+    }
+
     private func drawEdges(_ ctx: GraphicsContext) {
+        if layout.style.isColumns { drawListEdges(ctx); return }
         for node in layout.nodes {
             guard let parent = layout[node.parent] else { continue }
-            let color = theme.branch(node.branch)
+            let color = theme.branch(node.branch).opacity(opacity(node.id))
             let start: CGPoint, w0: CGFloat
             if parent.depth == 0 {
                 // Branches grow out from inside the root pill; the root is drawn on top.
@@ -113,25 +150,65 @@ struct NodeView: View {
     let selected: Bool
     let isDropTarget: Bool
     let hideText: Bool
+    var toggleDone: (() -> Void)? = nil
 
     private var textColor: Color {
         switch node.depth {
         case 0: return theme.rootText
         case 1: return theme.look.file.branchStyle == .text ? theme.branch(node.branch) : theme.branchText
-        default: return theme.text
+        default: return node.isDone == true ? theme.muted : theme.text
         }
+    }
+
+    /// Tags are quieter than the words around them.
+    private var text: AttributedString {
+        var s = AttributedString(node.label)
+        guard node.depth >= 2 else { return s }
+        for range in MindNode.tagRanges(in: node.label) {
+            if let r = Range(range, in: s) { s[r].foregroundColor = theme.muted }
+        }
+        return s
+    }
+
+    private func checkbox(_ done: Bool) -> some View {
+        // On a filled branch the box takes the text color, so it stays visible.
+        let filled = node.depth == 1 && theme.look.file.branchStyle != .text
+        let color = filled ? theme.branchText : theme.branch(node.branch)
+        let tick = filled ? theme.branch(node.branch) : theme.branchText
+        return RoundedRectangle(cornerRadius: min(4, theme.look.file.corners.topic))
+            .fill(done ? color : .clear)
+            .overlay { RoundedRectangle(cornerRadius: min(4, theme.look.file.corners.topic)).strokeBorder(color, lineWidth: 1.6) }
+            .overlay {
+                if done { Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(tick) }
+            }
+            .frame(width: NodeStyle.checkbox, height: NodeStyle.checkbox)
+            .contentShape(Rectangle().inset(by: -4))
+            .highPriorityGesture(TapGesture().onEnded { toggleDone?() }, including: toggleDone == nil ? .none : .all)
+    }
+
+    private var spoken: String {
+        [node.label, node.isDone.map { $0 ? "done" : "to do" },
+         node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" }]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
         let color = theme.branch(node.branch)
         let glows = theme.look.file.branchStyle == .gradient
         let shape = RoundedRectangle(cornerRadius: theme.look.corner(node.depth, height: node.frame.height), style: .continuous)
-        Text(node.title)
-            .font(Font(theme.look.font(node.depth) as CTFont))
+        HStack(spacing: NodeStyle.gap) {
+            if let done = node.isDone { checkbox(done) }
+            Text(text)
+                .font(Font(theme.look.font(node.depth) as CTFont))
             .foregroundStyle(textColor)
             .multilineTextAlignment(node.depth <= 1 ? .center : .leading)
             .frame(width: node.textSize.width, height: node.textSize.height,
                    alignment: node.depth <= 1 ? .center : .leading)
+            if let progress = node.progress {
+                Text(progress).font(Font(theme.look.progressFont as CTFont)).fixedSize()
+                    .foregroundStyle(node.depth == 1 ? textColor : theme.muted)
+            }
+        }
             .opacity(hideText ? 0 : 1)
             .frame(width: node.frame.width, height: node.frame.height)
             .background {
@@ -158,6 +235,10 @@ struct NodeView: View {
                     shape.inset(by: -5).stroke(theme.accent, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(named: "Toggle Done") { if node.isDone != nil { toggleDone?() } }
     }
 }
 
