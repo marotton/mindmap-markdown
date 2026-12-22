@@ -86,8 +86,9 @@ struct FrontMatter: Equatable {
 /// something under them); everything deeper is a nested `- ` list. Folding is a view setting
 /// and is not written to the file.
 ///
-/// On input, headings (`##`, `###`…), nested lists (`-`, `*`, `+`, `1.`), task boxes and
-/// front matter are all understood, so older maps and ordinary notes open too. Markmap's
+/// On input, headings (`##`, `###`…), nested lists (`-`, `*`, `+`, `1.`) and front matter are
+/// understood. Task boxes (`[ ]`, `[x]`) stay in the title as written. `MapFileCheck` decides
+/// which files may be opened at all. Markmap's
 /// `<!-- markmap: fold -->` marker in older files still opens those branches folded.
 enum MarkdownCodec {
     private static let foldRegex = try! NSRegularExpression(pattern: #"\s*<!--\s*markmap:\s*fold\s*-->"#)
@@ -111,11 +112,16 @@ enum MarkdownCodec {
                 bullets(node.children, level + 1)
             }
         }
+        func isTask(_ node: MindNode) -> Bool {
+            ["[ ] ", "[x] ", "[X] "].contains { clean(node.title).hasPrefix($0) }
+        }
         /// A group of siblings becomes headings only if one of them has topics under it —
         /// a list of one-liners reads better as bullets than as a stack of tiny headings.
+        /// Tasks only work in Markdown as list items, so a group with a task is always bullets.
         func section(_ nodes: [MindNode], headingLevel: Int) {
             guard !nodes.isEmpty else { return }
-            if headingLevel <= deepestHeading, nodes.contains(where: { !$0.children.isEmpty }) {
+            if headingLevel <= deepestHeading, !nodes.contains(where: isTask),
+               nodes.contains(where: { !$0.children.isEmpty }) {
                 for node in nodes {
                     lines += ["", heading(headingLevel, node.title)]
                     section(node.children, headingLevel: headingLevel + 1)
@@ -198,8 +204,7 @@ enum MarkdownCodec {
             } else if let m = listRegex.firstMatch(in: content, range: range) {
                 ensureRoot()
                 let indent = m.range(at: 1).length
-                var title = ns.substring(with: m.range(at: 2))
-                for box in ["[ ] ", "[x] ", "[X] "] where title.hasPrefix(box) { title.removeFirst(4) }
+                let title = ns.substring(with: m.range(at: 2))
                 while let last = listStack.last, last.indent > indent { listStack.removeLast() }
                 let level: Int
                 if let last = listStack.last, last.indent == indent { level = last.level }
