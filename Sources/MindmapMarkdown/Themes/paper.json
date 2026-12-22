@@ -1,0 +1,61 @@
+{
+  "formatVersion": 1,
+  "id": "paper",
+  "name": "Paper",
+  "order": 12,
+  "type": {
+    "root": {
+      "family": "system",
+      "size": 22,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "system",
+      "size": 16,
+      "weight": "semibold"
+    },
+    "topic": {
+      "family": "system",
+      "size": 14,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 26,
+    "branch": 12,
+    "topic": 6
+  },
+  "lines": {
+    "shape": "curve",
+    "root": 8,
+    "branch": 3.5,
+    "topic": 2.2,
+    "deep": 1.6
+  },
+  "branchStyle": "gradient",
+  "topicStyle": "underline",
+  "light": {
+    "background": [
+      "#FBF7F0",
+      "#F2EBDD"
+    ],
+    "root": [
+      "#3D405B",
+      "#5C6185"
+    ],
+    "rootText": "#FBF7F0",
+    "branches": [
+      "#E07A5F",
+      "#81B29A",
+      "#6D9DC5",
+      "#B5838D",
+      "#D4A373",
+      "#8E7DBE"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#3D405B",
+    "muted": "#666983",
+    "accent": "#E07A5F",
+    "line": "#DDD3C0"
+  }
+}

@@ -63,16 +63,28 @@ struct MapCanvas: View {
             if parent.depth == 0 {
                 // Branches grow out from inside the root pill; the root is drawn on top.
                 start = CGPoint(x: parent.frame.midX + node.side * parent.frame.width * 0.25, y: parent.frame.midY)
-                w0 = 8
+                w0 = theme.look.file.lines.root
             } else {
                 start = CGPoint(x: parent.farX, y: parent.anchorY)
-                w0 = NodeStyle.thickness(parent.depth)
+                w0 = theme.look.thickness(parent.depth)
             }
-            let w1 = NodeStyle.thickness(node.depth)
+            let w1 = theme.look.thickness(node.depth)
             let end = CGPoint(x: node.nearX, y: node.anchorY)
-            ctx.fill(Self.taperedCurve(from: start, to: end, w0: w0, w1: w1), with: .color(color))
+            switch theme.look.file.lines.shape {
+            case .curve:
+                ctx.fill(Self.taperedCurve(from: start, to: end, w0: w0, w1: w1), with: .color(color))
+            case .elbow:
+                // Turn at a fixed distance from the child, so siblings share one vertical line.
+                let turn = end.x - node.side * 20
+                ctx.stroke(Path { p in
+                    p.move(to: start)
+                    p.addLine(to: CGPoint(x: turn, y: start.y))
+                    p.addLine(to: CGPoint(x: turn, y: end.y))
+                    p.addLine(to: end)
+                }, with: .color(color), style: StrokeStyle(lineWidth: w1, lineJoin: .round))
+            }
 
-            if NodeStyle.isUnderlined(node.depth) {
+            if node.underlined {
                 let r = CGRect(x: node.frame.minX, y: node.frame.maxY - w1 / 2, width: node.frame.width, height: w1)
                 ctx.fill(Path(roundedRect: r, cornerRadius: w1 / 2), with: .color(color))
             }
@@ -102,20 +114,21 @@ struct NodeView: View {
     let isDropTarget: Bool
     let hideText: Bool
 
-    private var cornerRadius: CGFloat {
+    private var textColor: Color {
         switch node.depth {
-        case 0: return min(node.frame.height / 2, 26)
-        case 1: return 12
-        default: return 6
+        case 0: return theme.rootText
+        case 1: return theme.look.file.branchStyle == .text ? theme.branch(node.branch) : theme.branchText
+        default: return theme.text
         }
     }
 
     var body: some View {
         let color = theme.branch(node.branch)
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let glows = theme.look.file.branchStyle == .gradient
+        let shape = RoundedRectangle(cornerRadius: theme.look.corner(node.depth, height: node.frame.height), style: .continuous)
         Text(node.title)
-            .font(Font(NodeStyle.font(node.depth) as CTFont))
-            .foregroundStyle(node.depth == 0 ? theme.rootText : node.depth == 1 ? theme.branchText : theme.text)
+            .font(Font(theme.look.font(node.depth) as CTFont))
+            .foregroundStyle(textColor)
             .multilineTextAlignment(node.depth <= 1 ? .center : .leading)
             .frame(width: node.textSize.width, height: node.textSize.height,
                    alignment: node.depth <= 1 ? .center : .leading)
@@ -125,11 +138,16 @@ struct NodeView: View {
                 switch node.depth {
                 case 0:
                     shape.fill(LinearGradient(colors: theme.root, startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .shadow(color: theme.root[0].opacity(0.4), radius: 16, y: 7)
+                        .shadow(color: theme.root[0].opacity(glows ? 0.4 : 0), radius: 16, y: 7)
+                case 1 where theme.look.file.branchStyle == .solid:
+                    shape.fill(color)
+                case 1 where theme.look.file.branchStyle == .text:
+                    shape.fill(theme.background[0])
                 case 1:
                     shape.fill(LinearGradient(colors: [color, color.opacity(0.82)], startPoint: .top, endPoint: .bottom))
                         .shadow(color: color.opacity(0.3), radius: 7, y: 3)
                 default:
+                    if theme.look.file.topicStyle == .boxed { shape.stroke(theme.line, lineWidth: 1.2) }
                     shape.fill(selected ? theme.accent.opacity(0.12) : .clear)
                 }
             }

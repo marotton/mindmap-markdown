@@ -69,7 +69,14 @@ Five themes, from bright to calm to dark. Switch any time from the **palette** b
   </tr>
 </table>
 
-The map at the top of this page uses **Aurora**, the default theme. You can also choose whether
+This fork adds three more, and **Signal** is the default. They also change the type, lines and
+shapes, and follow your Mac's light or dark appearance:
+
+- **Signal**: one flat color per branch, crisp type and smooth curves
+- **Hairline**: no boxes, thin right-angle lines and a single red
+- **Console**: monospaced type, boxed topics and square connectors
+
+The map at the top of this page uses **Aurora**. You can also choose whether
 branches spread out on **both sides** of the central idea (balanced) or all to the **right**.
 
 ---
@@ -355,6 +362,7 @@ type: mindmap
 | `MindNode.swift` | value-type tree + edit operations (index-path addressed) |
 | `MarkdownCodec.swift` | Markdown ⇄ tree |
 | `MindMapDocument.swift` | `ReferenceFileDocument`, explicit undo |
+| `Theme.swift`, `Themes/*.json` | loads themes; one JSON file each, format in `design-system/MASTER.md` |
 | `MindLayout.swift` | measures text, places topics (balanced left/right tree) |
 | `MapCanvas.swift` | tapered Bézier branches in one `Canvas`, topic views, fold badges |
 | `FileNameSync.swift` | keeps the file name equal to the central topic (`NSDocument.move`) |

@@ -23,6 +23,7 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp ".build/release/$EXEC_NAME" "$BUNDLE/Contents/MacOS/$EXEC_NAME"
 cp build/AppIcon.icns "$BUNDLE/Contents/Resources/AppIcon.icns"
+cp -R Sources/MindmapMarkdown/Themes "$BUNDLE/Contents/Resources/Themes"
 
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
