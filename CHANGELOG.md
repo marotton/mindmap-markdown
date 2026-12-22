@@ -46,6 +46,7 @@ Based on the original version 1.0.4.
 - **Version history**, with previews. Restoring a version can be undone.
 - **Lines between topics** (⌥⌘C), with optional words. Saved as Obsidian block links.
 - **Move a branch to its own map**, leaving a link behind.
+- **Keep or discard AI changes.** What an AI app changes waits on the map until you decide.
 - **AI access** through MCP, off until you turn it on. AI apps can read, search, open, create and
   change maps, with a checkbox for each. Deleting is off at first, and asks you when it's on.
   Works with the 2026-07-28 version of MCP and older ones, and as a command.

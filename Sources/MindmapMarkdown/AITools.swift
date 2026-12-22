@@ -16,6 +16,7 @@ import CryptoKit
     var ask: (Question) async -> Bool = { await ApprovalPanel.shared.ask($0) }
     var openMap: (URL) async throws -> Void = { try await AITools.openInApp($0) }
     var openFiles: () -> [URL] = { OpenMaps.files }
+    var document: (URL) -> (map: MindMapDocument, undo: UndoManager?)? = { OpenMaps.find($0).map { ($0.document, $0.undo) } }
 
     var available: [Tool] { Self.all.filter { access().allows($0.ability) } }
 
@@ -36,6 +37,7 @@ import CryptoKit
         case "add_topics": return try await addTopics(input, client)
         case "edit_topic": return try await editTopic(input, client)
         case "move_topic": return try await moveTopic(input, client)
+        case "connect_topics": return try await connectTopics(input, client)
         case "delete_topics": return try await deleteTopics(input, client)
         case "trash_map": return try await trashMap(input, client)
         default: throw Problem(message: "Unknown tool.")
@@ -79,12 +81,12 @@ import CryptoKit
     // MARK: Reading
 
     private func load(_ file: URL) throws -> MindNode {
-        if let open = OpenMaps.find(file) { open.document.commitPendingEdits?(); return open.document.root }
+        if let open = document(file)?.map { open.commitPendingEdits?(); return open.review.draft }
         return try MapStore.read(file).root
     }
 
     private func frontMatter(_ file: URL) throws -> FrontMatter {
-        try OpenMaps.find(file)?.document.frontMatter ?? MapStore.read(file).frontMatter
+        try document(file)?.map.frontMatter ?? MapStore.read(file).frontMatter
     }
 
     /// Changes whenever a map's words, notes, tasks or order do. Folding doesn't count.
@@ -110,15 +112,28 @@ import CryptoKit
         return path
     }
 
-    private func describe(_ n: MindNode, _ path: [Int], depth: Int) -> JSON {
+    /// `ends` holds the ids of topics that lines lead to, by block ID.
+    private func describe(_ n: MindNode, _ path: [Int], depth: Int, _ ends: [String: String] = [:]) -> JSON {
         var out: JSON = ["id": Self.id(path), "title": n.label]
         if !n.note.isEmpty { out["note"] = n.note }
         if let done = n.isDone { out["done"] = done }
+        let lines = n.connections.compactMap { c in ends[c.target].map { c.label.isEmpty ? ["to": $0] : ["to": $0, "label": c.label] } }
+        if !lines.isEmpty { out["lines"] = lines }
         if !n.children.isEmpty {
-            if depth > 0 { out["topics"] = n.children.enumerated().map { describe($1, path + [$0], depth: depth - 1) } }
+            if depth > 0 { out["topics"] = n.children.enumerated().map { describe($1, path + [$0], depth: depth - 1, ends) } }
             else { out["topics_below"] = n.descendantCount }
         }
         return out
+    }
+
+    private static func ends(_ root: MindNode) -> [String: String] {
+        root.blockIDs.compactMapValues { root.indexPath(of: $0).map(id) }
+    }
+
+    /// Tells the AI app that what it reads includes changes the person hasn't decided on.
+    private func waiting(_ file: URL, _ out: JSON) -> JSON {
+        guard let count = document(file)?.map.review.suggestions.count, count > 0 else { return out }
+        return out.merging(["waiting_for_review": count]) { $1 }
     }
 
     private func listMaps(_ input: Input) throws -> JSON {
@@ -133,11 +148,11 @@ import CryptoKit
     private func readMap(_ input: Input) throws -> JSON {
         let file = try find(input), root = try load(file)
         if try input.choice("format", ["topics", "markdown"]) == "markdown" {
-            return ["map": name(file), "revision": Self.revision(root), "markdown": MarkdownCodec.serialize(root, frontMatter: try frontMatter(file))]
+            return waiting(file, ["map": name(file), "revision": Self.revision(root), "markdown": MarkdownCodec.serialize(root, frontMatter: try frontMatter(file))])
         }
         let path = try topic(input, "topic", in: root, required: false) ?? []
-        return ["map": name(file), "revision": Self.revision(root),
-                "topic": describe(root[path: path], path, depth: try input.number("depth", 1...100) ?? 100)]
+        return waiting(file, ["map": name(file), "revision": Self.revision(root),
+                              "topic": describe(root[path: path], path, depth: try input.number("depth", 1...100) ?? 100, Self.ends(root))])
     }
 
     private func searchMaps(_ input: Input) throws -> JSON {
@@ -150,11 +165,11 @@ import CryptoKit
 
     private func view() throws -> JSON {
         guard let front = OpenMaps.front, MapLibrary.isMap(front.file) else { throw Problem(message: "No map is open.") }
-        let root = front.document.root
+        let root = front.document.review.draft
         var out: JSON = ["map": name(front.file.resolvingSymlinksInPath().standardizedFileURL), "revision": Self.revision(root),
                          "view": Self.viewNames.first { $0.value == front.style }?.key ?? "", "focus": front.ui.focusMode]
         if let id = front.ui.selection, let path = root.indexPath(of: id) { out["selected"] = describe(root[path: path], path, depth: 0) }
-        return out
+        return waiting(front.file, out)
     }
 
     // MARK: Showing
@@ -183,116 +198,151 @@ import CryptoKit
 
     // MARK: Changing
 
-    /// Checks the revision, asks if needed, then changes the map once more only if it's still
-    /// the same. An open map changes in its window, as one step that can be undone.
+    /// Checks the revision and that the change can be made. Then, depending on Settings, it's
+    /// made, asked about first, or put on the map for the person to keep or discard.
     private func change(_ input: Input, _ tool: String, _ client: String, _ ability: AIAccess.Ability,
-                        question: (MindNode) throws -> (String, [String]),
-                        _ body: @escaping (inout MindNode) throws -> [UUID]) async throws -> JSON {
+                        _ edits: (MindNode) throws -> [MapEdit]) async throws -> JSON {
         let file = try find(input), revision = try input.text("revision")!
-        func check(_ root: MindNode) throws {
+        /// The changes, for the map as it is now, and the map after them.
+        func work(_ root: MindNode) throws -> (edits: [MapEdit], after: MindNode) {
             guard Self.revision(root) == revision else {
                 throw Problem(message: "The map has changed since you read it. Call read_map again and use its new ids and revision.")
             }
+            let list = try edits(root)
+            var after = root
+            for edit in list where !edit.apply(to: &after) { throw Problem(message: "That change can't be made.") }
+            return (list, after)
         }
-        let before = try load(file)
-        try check(before)
-        // Try it on a copy first, so nobody is asked about a change that can't be made.
-        var trial = before
-        _ = try body(&trial)
+        // Try it first, so nobody is asked about a change that can't be made.
+        let before = try load(file), plan = try work(before)
         if access().mustAsk(ability) {
-            let (what, details) = try question(before)
-            guard await ask(Question(client: client, summary: "\(what) in “\(before.shown)”", details: details)) else {
-                throw Problem(message: "The person didn't allow this change.")
+            let question = Question(client: client, summary: Self.summary(plan.edits, before), details: Self.details(plan.edits, before))
+            guard await ask(question) else { throw Problem(message: "The person didn't allow this change.") }
+        }
+        // Settings may have changed while a question was open, or a map was opening.
+        func isStillAllowed() throws {
+            try Task.checkCancellation()
+            guard access().allows(ability) else { throw Problem(message: "This was turned off in Settings.") }
+            guard maps().contains(file) else { throw Problem(message: "This map isn't shared anymore.") }
+            // A change can only be reviewed where the person can see it.
+            if document(file) == nil, access().reviews, !access().allows(.show) {
+                throw Problem(message: "The person reviews changes on the map, but this map is closed and opening maps is turned off in Settings. Ask them to open it.")
             }
         }
-        try Task.checkCancellation()
-        // Settings may have changed while the question was open.
-        guard access().allows(ability) else { throw Problem(message: "This was turned off in Settings.") }
-        guard maps().contains(file) else { throw Problem(message: "This map isn't shared anymore.") }
-        if access().opensChangedMaps, OpenMaps.find(file) == nil { try await openMap(file) }
+        try isStillAllowed()
+        if document(file) == nil, access().reviews || access().opensChangedMaps {
+            try await openMap(file)
+            try isStillAllowed()
+        }
 
-        var touched: [UUID] = [], after: MindNode
-        if let open = OpenMaps.find(file) {
-            open.document.commitPendingEdits?()
-            try check(open.document.root)
-            var next = open.document.root
-            touched = try body(&next)
-            open.document.apply("AI: \(tool)", undo: open.undo) { $0 = next }
-            after = open.document.root
-            OpenMaps.mark(touched, file)
+        var after: MindNode, done: [MapEdit], out: JSON = ["map": name(file)]
+        if let open = document(file) {
+            open.map.commitPendingEdits?()
+            done = try work(open.map.review.draft).edits
+            if access().reviews {
+                open.map.suggest(done, client: client)
+                out["status"] = "Shown to the person, who will keep or discard it. It isn't in the file yet."
+            } else {
+                var trial = open.map.root
+                guard done.allSatisfy({ $0.apply(to: &trial) }) else {
+                    throw Problem(message: "This builds on changes the person hasn't kept or discarded yet.")
+                }
+                open.map.apply("AI: \(tool)", undo: open.undo) { $0 = trial }
+                OpenMaps.mark(done.map(\.topic), file)
+            }
+            after = open.map.review.draft
+        } else if access().reviews {
+            throw Problem(message: "The map couldn't be opened for the person to review the change.")
         } else {
+            var list: [MapEdit] = []
             after = try MapStore.update(file) { root in
-                try check(root)
-                touched = try body(&root)
+                let result = try work(root)
+                list = result.edits
+                root = result.after
+            }
+            done = list
+        }
+        let ends = Self.ends(after)
+        out["revision"] = Self.revision(after)
+        out["changed"] = done.compactMap { edit in after.indexPath(of: edit.topic).map { describe(after[path: $0], $0, depth: 0, ends) } }
+        return waiting(file, out)
+    }
+
+    private static func summary(_ edits: [MapEdit], _ root: MindNode) -> String {
+        let place = " in “\(root.shown)”"
+        switch edits.first {
+        case .edit(let id, _, _, _): return "change “\(root.find(id)?.shown ?? "")”" + place
+        case .add(_, let parent, _):
+            return "add \(count(edits.reduce(0) { $0 + $1.creates.count })) under “\(root.find(parent)?.shown ?? "")”" + place
+        case .delete: return "delete \(count(edits.reduce(0) { $0 + 1 + (root.find($1.topic)?.descendantCount ?? 0) }))" + place
+        default: return (edits.first?.summary(in: root) ?? "change topics") + place
+        }
+    }
+
+    private static func under(_ n: MindNode) -> String { n.descendantCount == 0 ? "" : ", and \(count(n.descendantCount)) under it" }
+
+    private static func details(_ edits: [MapEdit], _ root: MindNode) -> [String] {
+        edits.flatMap { edit -> [String] in
+            switch edit {
+            case .add(let node, _, _): return [node.shown + under(node)]
+            case .delete(let id): return [root.find(id).map { $0.shown + under($0) } ?? ""]
+            case .edit(_, let title, let note, let task): return MapEdit.parts(title, note, task)
+            default: return []
             }
         }
-        return ["map": name(file), "revision": Self.revision(after),
-                "changed": touched.compactMap { id in after.indexPath(of: id).map { describe(after[path: $0], $0, depth: 0) } }]
     }
 
     private func addTopics(_ input: Input, _ client: String) async throws -> JSON {
-        let topics = try input.topics("topics")
-        return try await change(input, "Add Topics", client, .add, question: { root in
-            let parent = root[path: try self.topic(input, "parent", in: root)!]
-            return ("add \(Self.count(topics.reduce(0) { $0 + 1 + $1.descendantCount })) under “\(parent.shown)”", topics.map(\.shown))
-        }) { root in
-            let path = try self.topic(input, "parent", in: root)!, many = root[path: path].children.count
-            let at = min(try input.number("position", 1...100_000).map { $0 - 1 } ?? many, many)
-            root[path: path].children.insert(contentsOf: topics, at: at)
-            root[path: path].collapsed = false
-            return topics.map(\.id)
+        let topics = try input.topics("topics"), position = try input.number("position", 1...100_000)
+        return try await change(input, "Add Topics", client, .add) { root in
+            let parent = root[path: try topic(input, "parent", in: root)!]
+            let before = position.flatMap { parent.children.indices.contains($0 - 1) ? parent.children[$0 - 1].id : nil }
+            return topics.map { .add($0, parent: parent.id, before: before) }
         }
     }
 
     private func editTopic(_ input: Input, _ client: String) async throws -> JSON {
         let title = try input.line("title"), note = try input.note("note"), task = try input.choice("task", ["done", "not_done", "none"])
         guard title != nil || note != nil || task != nil else { throw Problem(message: "Give a new title, note or task.") }
-        return try await change(input, "Edit Topic", client, .edit, question: { root in
-            let old = root[path: try self.topic(input, "topic", in: root)!]
-            return ("change “\(old.shown)”", [title.map { "Title: \($0)" }, note.map { $0.isEmpty ? "Remove the note" : "Note: \($0.prefix(300))" },
-                                             task.map { "Task: \($0.replacingOccurrences(of: "_", with: " "))" }].compactMap { $0 })
-        }) { root in
-            let path = try self.topic(input, "topic", in: root)!
+        return try await change(input, "Edit Topic", client, .edit) { root in
+            let path = try topic(input, "topic", in: root)!
             if path.isEmpty, task != nil { throw Problem(message: "The center can't be a task.") }
-            if let title { root[path: path].setLabel(title) }
-            if let note { root[path: path].note = note }
-            if let task { root[path: path].setDone(task == "none" ? nil : task == "done") }
-            return [root[path: path].id]
+            return [.edit(root[path: path].id, title: title, note: note, task: task.flatMap(MapEdit.Task.init))]
         }
     }
 
     private func moveTopic(_ input: Input, _ client: String) async throws -> JSON {
-        try await change(input, "Move Topic", client, .edit, question: { root in
-            ("move “\(root[path: try self.topic(input, "topic", in: root)!].shown)”",
-             ["To: \(root[path: try self.topic(input, "parent", in: root)!].shown)"])
-        }) { root in
-            let from = try self.topic(input, "topic", in: root)!, to = try self.topic(input, "parent", in: root)!
+        let position = try input.number("position", 1...100_000)
+        return try await change(input, "Move Topic", client, .edit) { root in
+            let from = try topic(input, "topic", in: root)!, to = try topic(input, "parent", in: root)!
             guard !from.isEmpty else { throw Problem(message: "The center can't be moved.") }
             guard !to.starts(with: from) else { throw Problem(message: "A topic can't be moved into itself.") }
-            let node = root[path: from], parent = root[path: to].id
-            root[path: Array(from.dropLast())].children.remove(at: from.last!)
-            let path = root.indexPath(of: parent)!, many = root[path: path].children.count
-            root[path: path].children.insert(node, at: min(try input.number("position", 1...100_000).map { $0 - 1 } ?? many, many))
-            return [node.id]
+            let id = root[path: from].id, siblings = root[path: to].children.filter { $0.id != id }
+            let before = position.flatMap { siblings.indices.contains($0 - 1) ? siblings[$0 - 1].id : nil }
+            return [.move(id, parent: root[path: to].id, before: before)]
+        }
+    }
+
+    private func connectTopics(_ input: Input, _ client: String) async throws -> JSON {
+        let label = try input.text("label", required: false) ?? "", remove = try input.flag("remove") ?? false, newID = Connection.newID()
+        return try await change(input, remove ? "Remove Line" : "Connect Topics", client, .edit) { root in
+            let from = root[path: try topic(input, "from", in: root)!].id, to = root[path: try topic(input, "to", in: root)!].id
+            guard from != to else { throw Problem(message: "A line needs two different topics.") }
+            return [remove ? .disconnect(from, to: to) : .connect(from, to: to, label: label, newID: newID)]
         }
     }
 
     private func deleteTopics(_ input: Input, _ client: String) async throws -> JSON {
         let ids = try input.list("topics")
-        func targets(_ root: MindNode) throws -> [MindNode] {
-            try ids.map { id in
+        return try await change(input, "Delete Topics", client, .delete) { root in
+            let paths = try ids.map { id in
                 guard let path = Self.path(id, in: root) else { throw Problem(message: "There's no topic “\(id)”.") }
                 guard !path.isEmpty else { throw Problem(message: "The center can't be deleted.") }
-                return root[path: path]
+                return path
             }
-        }
-        return try await change(input, "Delete Topics", client, .delete, question: { root in
-            let nodes = try targets(root)
-            return ("delete \(Self.count(nodes.reduce(0) { $0 + 1 + $1.descendantCount }))",
-                    nodes.map { $0.descendantCount == 0 ? $0.shown : "\($0.shown), and \(Self.count($0.descendantCount)) under it" })
-        }) { root in
-            for node in try targets(root) { _ = root.remove(node.id) }
-            return []
+            // Deleting a topic already takes what's under it.
+            var seen: Set<[Int]> = []
+            return paths.filter { p in seen.insert(p).inserted && !paths.contains { $0 != p && p.starts(with: $0) } }.map { .delete(root[path: $0].id) }
         }
     }
 
@@ -538,6 +588,10 @@ import CryptoKit
         Tool(name: "move_topic", title: "Move a topic", ability: .edit, description: "Moves a topic, with everything under it, to another parent or place.",
              properties: ["map": map, "revision": revision, "topic": text("Topic id to move."), "parent": text("Topic id to move it under."), "position": position],
              required: ["revision", "topic", "parent"]),
+        Tool(name: "connect_topics", title: "Connect topics", ability: .edit, description: "Draws a line from one topic to another, or removes it. For ideas that belong together but sit on different branches.",
+             properties: ["map": map, "revision": revision, "from": text("Topic id where the line starts."), "to": text("Topic id it leads to."),
+                          "label": text("A few words on the line."), "remove": yes("Remove the line instead.")],
+             required: ["revision", "from", "to"], idempotent: true),
         Tool(name: "delete_topics", title: "Delete topics", ability: .delete, description: "Deletes topics and everything under them.",
              properties: ["map": map, "revision": revision, "topics": ["type": "array", "items": ["type": "string"], "description": "Topic ids."]],
              required: ["revision", "topics"]),

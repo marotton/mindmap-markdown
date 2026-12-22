@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing you can do to a map. The menu bar, the keyboard and the command palette all
 /// read the same list, so a command can't be in one and missing from another.
 struct MapCommand: Identifiable {
-    enum Group: Int, CaseIterable { case edit, branch, connect, link, view, fold, filter, history, export, print }
+    enum Group: Int, CaseIterable { case review, edit, branch, connect, link, view, fold, filter, history, export, print }
 
     let title: String
     let group: Group
@@ -17,7 +17,7 @@ struct MapCommand: Identifiable {
         let mods = key.modifiers
         return (mods.contains(.control) ? "⌃" : "") + (mods.contains(.option) ? "⌥" : "")
             + (mods.contains(.shift) ? "⇧" : "") + (mods.contains(.command) ? "⌘" : "")
-            + (key.key == .return ? "↩" : String(key.key.character).uppercased())
+            + (key.key == .return ? "↩" : key.key == .delete ? "⌫" : String(key.key.character).uppercased())
     }
 
     /// Titles that contain every typed word, best match first.

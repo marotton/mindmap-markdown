@@ -77,6 +77,7 @@ import XCTest
         let first = AIAccess.current(defaults)
         XCTAssertFalse(first.isEnabled); XCTAssertNil(first.folder); XCTAssertEqual(first.ask, .removing)
         XCTAssertFalse(first.abilities.contains(.delete)); XCTAssertFalse(first.abilities.contains(.trash)); XCTAssertEqual(first.abilities.count, 5)
+        XCTAssertTrue(first.reviews)
         XCTAssertTrue(AIAccess.Ability.allCases.allSatisfy { !first.allows($0) })
     }
 
@@ -143,6 +144,47 @@ import XCTest
         XCTAssertFalse(now.isEmpty)
     }
 
+    func testChangesWaitForThePerson() async throws {
+        access.reviews = true; access.ask = .always
+        await fails("add_topics", ["map": "Trip", "revision": try! await revision(), "parent": "0", "topics": ["x"]], "couldn't be opened")
+        XCTAssertEqual(opened.count, 1, "the map opens, so the person can decide")
+        access.abilities.remove(.show)
+        await fails("add_topics", ["map": "Trip", "revision": try! await revision(), "parent": "0", "topics": ["x"]], "opening maps is turned off")
+        XCTAssertEqual(opened.count, 1, "but not when that's turned off")
+        access.abilities.insert(.show)
+        let url = folder.appendingPathComponent("maps/Trip.md").resolvingSymlinksInPath(), saved = try text("maps/Trip.md")
+        let doc = MindMapDocument(root: try MapStore.read(url).root), undo = UndoManager()
+        tools.document = { $0.resolvingSymlinksInPath().path == url.path ? (doc, undo) : nil }
+        let before = doc.root
+        let added = try await call("add_topics", ["map": "Trip", "revision": revision(), "parent": "2", "topics": ["Sushi", "Curry"]])
+        XCTAssertTrue((added["status"] as! String).contains("keep or discard")); XCTAssertEqual(added["waiting_for_review"] as? Int, 2)
+        XCTAssertEqual((added["changed"] as! [JSON]).map { $0["id"] as! String }, ["2.2", "2.3"])
+        // The AI app sees its own changes and can build on them.
+        let read = try await call("read_map", ["map": "Trip"])
+        XCTAssertEqual(read["revision"] as? String, added["revision"] as? String); XCTAssertEqual(read["waiting_for_review"] as? Int, 2)
+        let line = try await call("connect_topics", ["map": "Trip", "revision": read["revision"]!, "from": "1.1", "to": "2.2", "label": "nearby"])
+        XCTAssertEqual(((line["changed"] as! [JSON])[0]["lines"] as! [JSON])[0]["to"] as? String, "2.2")
+        XCTAssertEqual(doc.root, before); XCTAssertTrue(asked.isEmpty, "keeping or discarding is the question"); XCTAssertEqual(try text("maps/Trip.md"), saved)
+        // Switching the setting off doesn't push through changes that build on ones still waiting.
+        access.reviews = false; access.ask = .never
+        await fails("edit_topic", ["map": "Trip", "revision": line["revision"]!, "topic": "2.2", "title": "x"], "hasn't kept")
+        try await call("edit_topic", ["map": "Trip", "revision": line["revision"]!, "topic": "2", "title": "Eat"])
+        XCTAssertEqual(doc.root.children[1].title, "Eat"); XCTAssertEqual(doc.review.suggestions.count, 3)
+        undo.undo(); XCTAssertEqual(doc.root, before)
+        // Files are still asked about.
+        access.reviews = true; access.ask = .always; allow = false
+        await fails("create_map", ["name": "New"], "didn't allow")
+    }
+
+    func testConnectingTopics() async throws {
+        var now = try await call("connect_topics", ["map": "Trip", "revision": revision(), "from": "1.1", "to": "2", "label": "then"])["revision"] as! String
+        XCTAssertNotNil(try text("maps/Trip.md").range(of: #"- \[ \] Museum #early \[\[#\^([a-z0-9]{6})\|then\]\][\s\S]*Food \^\1"#, options: .regularExpression))
+        await fails("connect_topics", ["map": "Trip", "revision": now, "from": "2", "to": "2"], "two different")
+        await fails("connect_topics", ["map": "Trip", "revision": now, "from": "2", "to": "1", "remove": true], "can't be made")
+        now = try await call("connect_topics", ["map": "Trip", "revision": now, "from": "1.1", "to": "2", "remove": true])["revision"] as! String
+        XCTAssertFalse(try text("maps/Trip.md").contains("^"))
+    }
+
     func testAnOldRevisionIsRefused() async throws {
         let old = try await revision()
         try await call("add_topics", ["map": "Trip", "revision": old, "parent": "0", "topics": ["New"]])
@@ -170,7 +212,7 @@ import XCTest
         XCTAssertEqual(asked.count, count)
         access.ask = .always; allow = true
         now = try await call("edit_topic", ["map": "Trip", "revision": now, "topic": "2", "title": "Eat"])["revision"] as! String
-        XCTAssertEqual(asked.last?.summary, "change “Food” in “Trip”")
+        XCTAssertEqual(asked.last?.summary, "change “Food” in “Trip”"); XCTAssertEqual(asked.last?.details, ["rename it “Eat”"])
         // Turned off, or changed by someone else, while the question was open.
         tools.ask = { [unowned self] _ in access.abilities.remove(.edit); return true }
         await fails("edit_topic", ["map": "Trip", "revision": now, "topic": "2", "title": "No"], "turned off")

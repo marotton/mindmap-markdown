@@ -9,6 +9,8 @@ struct Connection: Equatable {
 
     var text: String { label.isEmpty ? "[[#^\(target)]]" : "[[#^\(target)|\(label)]]" }
 
+    static func newID() -> String { String((0..<6).map { _ in "abcdefghijkmnpqrstuvwxyz23456789".randomElement()! }) }
+
     /// Words for a line, without what would end the link early.
     static func clean(_ label: String) -> String {
         String(label.map { "[]|\n".contains($0) ? " " : $0 }).split(separator: " ").joined(separator: " ")
@@ -70,15 +72,15 @@ extension MindNode {
     /// Draws a line between two topics, or renames the one that's there. Returns false when it
     /// can't: the same topic, one without words, or one that isn't in the map.
     @discardableResult
-    mutating func connect(_ from: UUID, to: UUID, label: String = "") -> Bool {
+    mutating func connect(_ from: UUID, to: UUID, label: String = "", newID: String? = nil) -> Bool {
         guard from != to, let a = indexPath(of: from), let b = indexPath(of: to),
               !self[path: a].label.isEmpty, !self[path: b].label.isEmpty else { return false }
         let known = blockIDs
         var end = TitleParts(self[path: b].title)
         // A copied topic can carry an ID that already belongs to another one.
         if end.blockID == nil || known[end.blockID!] != to {
-            var id = ""
-            repeat { id = String((0..<6).map { _ in "abcdefghijkmnpqrstuvwxyz23456789".randomElement()! }) } while known[id] != nil
+            var id = newID ?? Connection.newID()
+            while known[id] != nil { id = Connection.newID() }
             end.blockID = id
             self[path: b].title = end.title
         }

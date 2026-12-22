@@ -46,7 +46,9 @@ import AppKit
         if let style = display.style { UserDefaults.standard.set(style.rawValue, forKey: "layoutStyle") }
         if let levels = display.levels { map.document.apply("Fold", undo: map.undo) { $0.fold(toLevel: levels == 0 ? nil : levels) } }
         if let topic = display.topic {
-            map.ui.revealRequest = topic
+            var node: MindNode? = map.document.review.draft
+            for i in topic { node = node.flatMap { $0.children.indices.contains(i) ? $0.children[i] : nil } }
+            map.ui.revealRequest = node?.id
         }
         if let focus = display.focus { map.ui.focusMode = focus }
         map.window.makeKeyAndOrderFront(nil)

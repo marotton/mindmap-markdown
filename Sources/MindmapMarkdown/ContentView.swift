@@ -27,13 +27,21 @@ struct ContentView: View {
     private var theme: Theme { Theme(ThemeLibrary.named(themeID), dark: colorScheme == .dark) }
     private var style: LayoutStyle { LayoutStyle(rawValue: styleRaw) ?? .balanced }
     private var root: MindNode { document.root }
-    private func currentLayout() -> MindLayout { MindLayout(root: root.arranged, style: style, look: theme.look) }
+    private func currentLayout() -> MindLayout { MindLayout(root: shown.arranged, style: style, look: theme.look) }
+
+    /// The map with the changes AI apps suggest. Reading for the screen uses this. Changing and
+    /// saving use `root`.
+    private var shown: MindNode { document.review.display }
+    private var suggestions: [Suggestion] { document.review.suggestions }
+
+    /// Call before the person changes topics: working on a suggested topic keeps it.
+    private func own(_ topics: UUID?...) { document.adopt(topics, undo: undoManager) }
 
     /// Topics to keep bright, or `nil` when nothing is focused or filtered.
     private var bright: Set<UUID>? {
         var sets: [Set<UUID>] = []
-        if ui.focusMode, let id = ui.selection { sets.append(root.focusSet(on: id)) }
-        if let tag = ui.tag { sets.append(root.topics(tagged: tag)) }
+        if ui.focusMode, let id = ui.selection { sets.append(shown.focusSet(on: id)) }
+        if let tag = ui.tag { sets.append(shown.topics(tagged: tag)) }
         guard let first = sets.first else { return nil }
         return sets.dropFirst().reduce(first) { $0.intersection($1) }
     }
@@ -46,7 +54,7 @@ struct ContentView: View {
     private func editor(topBar: CGFloat) -> some View {
         HStack(spacing: 0) {
             if ui.showInbox {
-                InboxPanel(items: root.inbox, found: ui.foundThought, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
+                InboxPanel(items: shown.inbox, found: ui.foundThought, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
@@ -60,7 +68,7 @@ struct ContentView: View {
         .inspector(isPresented: Binding(get: { ui.side != nil }, set: { if !$0 { closeSide() } })) {
             Group {
                 if ui.side == .note {
-                    NotePanel(title: ui.selection.flatMap { root.find($0)?.shown },
+                    NotePanel(title: ui.selection.flatMap { shown.find($0)?.shown },
                               text: Binding(get: { ui.noteDraft }, set: typeNote), focusRequest: ui.noteFocus, close: closeSide)
                 } else {
                     SourcePanel(markdown: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
@@ -76,15 +84,24 @@ struct ContentView: View {
                             ui.selection = map.id
                         }, close: { ui.versions = nil })
         }
-        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil; if !ui.marked.isEmpty { ui.marked = [] } }
-        .onChange(of: ui.revealRequest) { _, path in
-            guard let path else { return }
+        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil; if !ui.marked.isEmpty { ui.marked = [] }
+            if let id = ui.selection, let s = document.review.about(id) { ui.reviewing = s.id }
+        }
+        .onChange(of: ui.revealRequest) { _, id in
+            guard let id else { return }
             ui.revealRequest = nil
-            reveal(path)
+            reveal(id)
+        }
+        .onChange(of: suggestions.map(\.id)) { old, new in
+            if let current = ui.reviewing, new.contains(current) { return }
+            let at = ui.reviewing.flatMap { old.firstIndex(of: $0) } ?? 0
+            ui.reviewing = new.isEmpty ? nil : new[min(at, new.count - 1)]
+            // Show the first of a new batch, but don't take someone away from their work.
+            if old.isEmpty, let id = ui.reviewing, ui.editing == nil, ui.selection == nil || ui.selection == root.id { go(to: id) }
         }
         // An undo or any other change to the note replaces the draft. Storing the draft itself
         // must not, or the line break just typed would disappear.
-        .onChange(of: ui.selection.flatMap { root.find($0)?.note }) { _, note in
+        .onChange(of: ui.selection.flatMap { shown.find($0)?.note }) { _, note in
             if note != NoteText.tidy(ui.noteDraft) { ui.noteTimer?.invalidate(); ui.noteTimer = nil; loadNote() }
         }
         .onAppear { document.commitPendingEdits = { [weak ui] in ui?.commitNote?() } }
@@ -103,7 +120,7 @@ struct ContentView: View {
             guard window != nil, !ui.didOpen else { return }
             ui.didOpen = true
             if let path = MapOpener.takeTopic(for: fileURL) { reveal(path) }
-            if isNew && startWithBrainDump { showInbox() } else if !root.inbox.isEmpty { ui.showInbox = true }
+            if isNew && startWithBrainDump { showInbox() } else if !shown.inbox.isEmpty { ui.showInbox = true }
         })
         .onReceive(NotificationCenter.default.publisher(for: MapOpener.reveal)) { note in
             guard let url = note.object as? URL, url == fileURL?.standardizedFileURL else { return }
@@ -114,8 +131,8 @@ struct ContentView: View {
             if nameFileAfterRoot { FileNameSync.sync(window: ui.window, title: title) }
         }
         // The panel is the only place inbox thoughts show, so it opens when the first one appears.
-        .onChange(of: root.inbox.isEmpty) { _, isEmpty in if !isEmpty { ui.showInbox = true } }
-        .onChange(of: root.tagCounts.map(\.tag)) { _, tags in
+        .onChange(of: shown.inbox.isEmpty) { _, isEmpty in if !isEmpty { ui.showInbox = true } }
+        .onChange(of: shown.tagCounts.map(\.tag)) { _, tags in
             if let tag = ui.tag, !tags.contains(tag) { ui.tag = nil }
         }
     }
@@ -166,7 +183,11 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let id = ui.connectFrom, let node = root.find(id) { connectBar(node) } else if showHints { hintBar }
+            VStack(spacing: 0) {
+                if let id = ui.connectFrom, let node = shown.find(id) { connectBar(node) }
+                else if let s = reviewed { reviewBar(s) }
+                else if showHints { hintBar }
+            }
         }
         .focusable()
         .focused($canvasFocused)
@@ -191,7 +212,8 @@ struct ContentView: View {
     private func mapStack(_ layout: MindLayout) -> some View {
         ZStack(alignment: .topLeading) {
             MapCanvas(layout: layout, theme: theme, selection: ui.selection, editing: ui.editing,
-                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright, marked: ui.marked)
+                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright,
+                      marks: document.review.marks.merging(ui.marked.map { ($0, .changed) }) { a, _ in a })
             if let id = ui.editing, let node = layout[id] {
                 editor(for: node)
             }
@@ -200,7 +222,7 @@ struct ContentView: View {
         .contentShape(Rectangle())
         .onTapGesture { ui.selection = nil; canvasFocused = true }
         .dropDestination(for: String.self) { ids, point in
-            guard let id = ids.first.flatMap(UUID.init), root.inbox.contains(where: { $0.id == id }) else { return false }
+            guard let id = ids.first.flatMap(UUID.init), shown.inbox.contains(where: { $0.id == id }) else { return false }
             let hit = layout.nodes.first { $0.frame.insetBy(dx: -8, dy: -8).contains(point) }
             file(id, under: hit?.id ?? fileTarget.id)
             return true
@@ -285,6 +307,7 @@ struct ContentView: View {
             },
             dragEnded: { id, location in
                 if let target = dropCandidate(at: location, dragging: id, layout: layout) {
+                    own(id, target)
                     document.apply("Move Topic", undo: undoManager) { _ = $0.reparent(id, under: target) }
                 }
                 ui.drag = nil
@@ -294,16 +317,17 @@ struct ContentView: View {
     }
 
     private func dropCandidate(at p: CGPoint, dragging id: UUID, layout: MindLayout) -> UUID? {
-        guard let dragged = root.find(id) else { return nil }
+        guard let dragged = shown.find(id) else { return nil }
         return layout.nodes.first { n in
             n.id != id && n.frame.insetBy(dx: -8, dy: -8).contains(p)
-                && dragged.find(n.id) == nil && root.parentID(of: id) != n.id
+                && dragged.find(n.id) == nil && shown.parentID(of: id) != n.id
         }?.id
     }
 
     // MARK: Editing
 
     private func startEditing(_ id: UUID, text: String? = nil, isNew: Bool = false) {
+        own(id)
         guard let node = root.find(id) else { return }
         ui.selection = id
         ui.editText = text ?? node.label
@@ -367,12 +391,14 @@ struct ContentView: View {
             showInbox()
             return
         }
+        own(ui.selection)
         var newID: UUID?
         document.apply("Add Topic", undo: undoManager) { newID = $0.addChild(to: ui.selection ?? $0.id) }
         if let newID { startEditing(newID, text: "", isNew: true) }
     }
 
     private func addSibling() {
+        own(ui.selection)
         var newID: UUID?
         document.apply("Add Topic", undo: undoManager) { newID = $0.addSibling(after: ui.selection ?? $0.id) }
         if let newID { startEditing(newID, text: "", isNew: true) }
@@ -380,18 +406,24 @@ struct ContentView: View {
 
     private func deleteSelected() {
         guard let id = ui.selection, id != root.id else { NSSound.beep(); return }
+        // Deleting a topic that's only suggested means not wanting it.
+        if root.find(id) == nil, let s = document.review.about(id) {
+            if s.edit.topic == id { discard(s.id); return }
+            own(id)
+        }
         var next: UUID?
         document.apply("Delete Topic", undo: undoManager) { next = $0.remove(id) }
         ui.selection = next
     }
 
     private func toggleFold(_ id: UUID?) {
-        guard let id, let node = root.find(id), !node.children.isEmpty else { return }
+        guard let id, let node = root.find(id) ?? shown.find(id), !node.children.isEmpty else { return }
         document.apply(node.collapsed ? "Expand" : "Collapse", undo: undoManager) { $0.update(id) { $0.collapsed.toggle() } }
     }
 
     private func moveSelected(_ offset: Int) {
         guard let id = ui.selection else { return }
+        own(id)
         document.apply("Move Topic", undo: undoManager) { $0.move(id, by: offset) }
     }
 
@@ -413,7 +445,7 @@ struct ContentView: View {
     private func loadNote() {
         commitNote()
         ui.noteTopic = ui.selection
-        ui.noteDraft = ui.selection.flatMap { root.find($0)?.note } ?? ""
+        ui.noteDraft = ui.selection.flatMap { shown.find($0)?.note } ?? ""
         ui.commitNote = commitNote
     }
 
@@ -437,7 +469,50 @@ struct ContentView: View {
     private func storeNote() {
         guard let id = ui.noteTopic else { return }
         let note = NoteText.tidy(ui.noteDraft)
+        guard note != shown.find(id)?.note else { return }
+        own(id)
         document.apply("Edit Note", undo: undoManager) { $0.update(id) { $0.note = note } }
+    }
+
+    // MARK: Suggestions from AI apps
+
+    private var reviewed: Suggestion? { suggestions.first { $0.id == ui.reviewing } ?? suggestions.first }
+
+    private func reviewBar(_ s: Suggestion) -> some View {
+        let at = suggestions.firstIndex { $0.id == s.id } ?? 0, count = suggestions.count
+        return ReviewBar(suggestion: s, summary: s.edit.summary(in: shown, old: root), place: at + 1, count: count,
+                         step: { go(to: suggestions[(at + $0 + count) % count].id) },
+                         keep: { keep([s.id]) }, discard: { discard(s.id) },
+                         keepAll: { keep(suggestions.map(\.id)) }, discardAll: { discard(nil) })
+            .padding(.bottom, 12)
+    }
+
+    private func go(to id: UUID) {
+        ui.reviewing = id
+        guard let s = suggestions.first(where: { $0.id == id }) else { return }
+        reveal(s.edit.topic)
+    }
+
+    private func keep(_ ids: [UUID]) {
+        commitNote()
+        let at = place(ids.first)
+        document.keep(ids, undo: undoManager)
+        moveOn(from: at)
+    }
+
+    private func discard(_ id: UUID?) {
+        let at = place(id)
+        document.discard(id)
+        if let id = ui.selection, shown.find(id) == nil { ui.selection = root.id }
+        moveOn(from: at)
+    }
+
+    private func place(_ id: UUID?) -> Int { suggestions.firstIndex { $0.id == id } ?? 0 }
+
+    /// After one is decided, the next one is shown.
+    private func moveOn(from at: Int) {
+        if !suggestions.isEmpty { go(to: suggestions[min(at, suggestions.count - 1)].id) }
+        canvasFocused = true
     }
 
     // MARK: Lines between topics
@@ -446,6 +521,7 @@ struct ContentView: View {
         guard let from = ui.connectFrom else { return }
         guard from != id else { return }          // still choosing
         ui.connectFrom = nil
+        own(from, id)
         document.apply("Connect Topics", undo: undoManager) { $0.connect(from, to: id) }
         ui.selection = from
     }
@@ -460,6 +536,7 @@ struct ContentView: View {
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        own(from, to)
         document.apply("Name Line", undo: undoManager) { $0.connect(from, to: to, label: field.stringValue) }
     }
 
@@ -498,10 +575,12 @@ struct ContentView: View {
 
     private func toggleTask() {
         guard let id = ui.selection, id != root.id else { return }
+        own(id)
         document.apply("Change Task", undo: undoManager) { $0.update(id) { $0.setDone($0.isDone == nil ? false : nil) } }
     }
 
     private func toggleDone(_ id: UUID?) {
+        own(id)
         guard let id, let done = root.find(id)?.isDone else { return }
         document.apply(done ? "Reopen Task" : "Complete Task", undo: undoManager) { $0.update(id) { $0.setDone(!done) } }
     }
@@ -509,7 +588,7 @@ struct ContentView: View {
     // MARK: Brain dump
 
     /// Where a filed thought goes: the selected topic, or the center.
-    private var fileTarget: MindNode { ui.selection.flatMap { root.arranged.find($0) } ?? root }
+    private var fileTarget: MindNode { ui.selection.flatMap { shown.arranged.find($0) } ?? root }
 
     private func showInbox() {
         ui.showInbox = true
@@ -524,14 +603,17 @@ struct ContentView: View {
     }
 
     private func file(_ id: UUID, under parent: UUID) {
+        own(id, parent)
         document.apply("File Thought", undo: undoManager) { _ = $0.reparent(id, under: parent) }
     }
 
     private func deleteThought(_ id: UUID) {
+        if root.find(id) == nil, let s = document.review.about(id) { discard(s.id); return }
         document.apply("Delete Thought", undo: undoManager) { _ = $0.remove(id) }
     }
 
     private func moveToInbox() {
+        own(ui.selection)
         guard let id = ui.selection, id != root.id, let node = root.find(id) else { return }
         let parent = root.parentID(of: id)
         document.apply("Move to Brain Dump", undo: undoManager) { _ = $0.remove(id); $0.addToInbox(node) }
@@ -563,10 +645,11 @@ struct ContentView: View {
     }
 
     /// The visible topic right after this one, in the same list.
-    private func hasNext(_ id: UUID) -> Bool {
-        let map = root.arranged
-        guard let p = map.indexPath(of: id), let last = p.last else { return false }
-        return map[path: Array(p.dropLast())].children.indices.contains(last + 1)
+    private func next(after id: UUID) -> UUID? {
+        let map = shown.arranged
+        guard let p = map.indexPath(of: id), let last = p.last else { return nil }
+        let siblings = map[path: Array(p.dropLast())].children
+        return siblings.indices.contains(last + 1) ? siblings[last + 1].id : nil
     }
 
     private func splitAtCursor() {
@@ -581,7 +664,7 @@ struct ContentView: View {
     }
 
     private var commands: [MapCommand] {
-        let node = ui.editing == nil ? ui.selection.flatMap { root.find($0) } : nil
+        let node = ui.editing == nil ? ui.selection.flatMap { shown.find($0) } : nil
         let topic = node.flatMap { $0.id == root.id ? nil : $0 }
         func key(_ k: KeyEquivalent, _ m: EventModifiers = .command) -> KeyboardShortcut { KeyboardShortcut(k, modifiers: m) }
         var list = [
@@ -595,11 +678,13 @@ struct ContentView: View {
             MapCommand(title: "Split Topic at Cursor", group: .branch, key: key(.return, .option),
                        enabled: ui.editing != nil && ui.editing != root.id, run: splitAtCursor),
             MapCommand(title: "Merge with Next Topic", group: .branch, key: key("j"),
-                       enabled: topic.map { hasNext($0.id) } ?? false) {
+                       enabled: topic.flatMap { next(after: $0.id) } != nil) {
                 commitNote()
-                if let id = ui.selection { document.apply("Merge Topics", undo: undoManager) { $0.mergeWithNext(id) } }
+                guard let id = ui.selection else { return }
+                own(id, next(after: id))
+                document.apply("Merge Topics", undo: undoManager) { $0.mergeWithNext(id) }
             },
-            MapCommand(title: "Move Branch to New Map…", group: .branch, enabled: topic != nil && fileURL != nil, run: moveToNewMap),
+            MapCommand(title: "Move Branch to New Map…", group: .branch, enabled: topic != nil && fileURL != nil && suggestions.isEmpty, run: moveToNewMap),
             MapCommand(title: "Connect to Another Topic", group: .connect, key: key("c", [.command, .option]), enabled: node?.label.isEmpty == false) {
                 ui.connectFrom = ui.selection
                 canvasFocused = true
@@ -614,14 +699,15 @@ struct ContentView: View {
                        key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
         ]
         if let node, !node.connections.isEmpty {
-            let ids = root.blockIDs
+            let ids = shown.blockIDs
             for c in node.connections {
-                guard let to = ids[c.target], let other = root.find(to) else { continue }
+                guard let to = ids[c.target], let other = shown.find(to) else { continue }
                 // Two topics can share a name. Commands can't.
                 let twins = list.filter { $0.title.hasPrefix("Remove Line to “\(other.shown)”") }.count
                 let name = twins == 0 ? "“\(other.shown)”" : "“\(other.shown)” (\(twins + 1))"
                 list.append(MapCommand(title: "Words on Line to \(name)…", group: .connect) { nameLine(node.id, to: to, c.label) })
                 list.append(MapCommand(title: "Remove Line to \(name)", group: .connect) {
+                    own(node.id)
                     document.apply("Remove Line", undo: undoManager) { $0.disconnect(node.id, c.target) }
                 })
             }
@@ -633,13 +719,21 @@ struct ContentView: View {
         for (i, s) in LayoutStyle.allCases.enumerated() {
             list.append(MapCommand(title: "\(s.label) View", group: .view, key: key(KeyEquivalent(Character("\(i + 1)")))) { styleRaw = s.rawValue })
         }
+        if let s = reviewed {
+            list += [
+                MapCommand(title: "Keep Suggestion", group: .review, key: key(.return, [.command, .option])) { keep([s.id]) },
+                MapCommand(title: "Discard Suggestion", group: .review, key: key(.delete, [.command, .option])) { discard(s.id) },
+                MapCommand(title: "Keep All Suggestions", group: .review) { keep(suggestions.map(\.id)) },
+                MapCommand(title: "Discard All Suggestions", group: .review) { discard(nil) },
+            ]
+        }
         list.append(MapCommand(title: "Zoom to Fit", group: .view, run: zoomToFit))
         for level in 1...3 {
             list.append(MapCommand(title: level == 1 ? "Show 1 Level" : "Show \(level) Levels", group: .fold,
                                    key: key(KeyEquivalent(Character("\(level)")), [.command, .option])) { fold(to: level) })
         }
         list.append(MapCommand(title: "Show All Levels", group: .fold, key: key("0", [.command, .option])) { fold(to: nil) })
-        for (tag, _) in root.tagCounts where tag != ui.tag {
+        for (tag, _) in shown.tagCounts where tag != ui.tag {
             list.append(MapCommand(title: "Show Only #\(tag)", group: .filter) { ui.tag = tag })
         }
         if ui.tag != nil { list.append(MapCommand(title: "Show All Tags", group: .filter) { ui.tag = nil }) }
@@ -673,7 +767,7 @@ struct ContentView: View {
             topics.append(.init(id: n.id.uuidString, title: n.shown, detail: "Go to topic") { reveal(n.id) })
             n.children.forEach(visit)
         }
-        if !ui.paletteQuery.isEmpty { visit(root.arranged) }
+        if !ui.paletteQuery.isEmpty { visit(shown.arranged) }
         var others: [CommandPalette.Entry] = []
         if ui.paletteQuery.count > 1 {
             let here = fileURL?.standardizedFileURL
@@ -692,8 +786,8 @@ struct ContentView: View {
 
     /// Selects a topic, unfolding whatever hides it.
     private func reveal(_ id: UUID) {
-        guard let path = root.indexPath(of: id) else { return }
-        let folded = path.indices.map { root[path: Array(path.prefix($0))] }.filter(\.collapsed)
+        guard let path = shown.indexPath(of: id) else { return }
+        let folded = path.indices.map { shown[path: Array(path.prefix($0))] }.filter(\.collapsed)
         if !folded.isEmpty {
             document.apply("Expand", undo: undoManager) { map in folded.forEach { f in map.update(f.id) { $0.collapsed = false } } }
         }
@@ -823,7 +917,8 @@ struct ContentView: View {
     }
 
     private func export(_ format: Exporter.Format) {
-        guard let data = Exporter.data(format, document: root, layout: currentLayout(), theme: theme) else {
+        guard let data = Exporter.data(format, document: root,
+                                       layout: MindLayout(root: root.arranged, style: style, look: theme.look), theme: theme) else {
             NSLog("Mindmap Markdown: couldn't export as \(format.rawValue)")
             NSSound.beep()
             return
@@ -857,7 +952,7 @@ struct ContentView: View {
             Toggle(isOn: $ui.focusMode) { Label("Focus", systemImage: "scope") }
                 .help("Fade everything outside the selected branch (⇧⌘F)")
             Menu {
-                let tags = root.tagCounts
+                let tags = shown.tagCounts
                 if tags.isEmpty { Text("Type #tag in a topic to filter by it") }
                 Picker("Tag", selection: $ui.tag) {
                     Text("All topics").tag(String?.none)
@@ -964,8 +1059,10 @@ final class EditorUIState: ObservableObject {
     var rootWithNew: MindNode?
     /// Topics an AI app just changed.
     @Published var marked: Set<UUID> = []
-    /// A topic to select, by its place in the map.
-    @Published var revealRequest: [Int]?
+    /// A topic to select.
+    @Published var revealRequest: UUID?
+    /// The suggestion the review bar shows.
+    @Published var reviewing: UUID?
     @Published var zoom: CGFloat = 1
     @Published var pinchBase: CGFloat?
     @Published var drag: DragState?

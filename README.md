@@ -246,16 +246,22 @@ Codex, LM Studio, Cursor and others.
 | Open maps and change the view | `open_map` | On |
 | Create maps | `create_map` | On |
 | Add topics | `add_topics` | On |
-| Edit and move topics | `edit_topic`, `move_topic` | On |
+| Edit and move topics | `edit_topic`, `move_topic`, `connect_topics` | On |
 | Delete topics | `delete_topics` | Off |
 | Move maps to the Trash | `trash_map` | Off |
 
 - **Only what you share.** AI apps can use maps in the shared folder and maps you have open. Files
   that aren't marked as maps can't be reached.
-- **Ask me first** can be before every change, before deleting (the usual setting), or never. If you
+- **You keep or discard each change.** Changes to topics wait on the map with a dashed outline, and
+  topics to be deleted are crossed out. A bar at the bottom goes through them: **⌥⌘↩** keeps one and
+  **⌥⌘⌫** discards it. Nothing is saved until you keep it, and closing the map discards the rest. If
+  you edit a suggested topic, that keeps it. A closed map opens when there's something to decide. If
+  opening maps is turned off, closed maps can't be changed.
+- **Ask me first** covers creating maps and moving them to the Trash. It can be always, before
+  deleting (the usual setting), or never. If you turn off keeping and discarding in Settings, it
+  covers changes to topics too, and they're made right away. If you
   don't answer in two minutes, the answer is no.
-- **You can undo it.** A change to an open map is one undo step, and the topics it touched get a
-  dashed outline. By default, a map opens when an AI app changes it.
+- **You can undo it.** Anything you keep is one undo step.
 - **Nothing is overwritten by accident.** A change is refused if the map is different from what the
   AI app last read.
 - Unless it runs entirely on your Mac, an AI app sends what it reads to the company behind it.
@@ -370,6 +376,7 @@ swift test               # run the tests (needs Xcode)
 | `Exporter.swift` | PNG, PDF, OPML and printing |
 | `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
 | `Connection.swift`, `BranchMover.swift` | Lines between topics, and moving a branch to its own map |
+| `MapEdit.swift`, `ReviewBar.swift` | Changes from AI apps that wait for you to keep or discard them |
 | `MapLibrary.swift` | Finds and searches the other maps |
 | `MapImporter.swift` | Reads OPML and FreeMind |
 | `Capture.swift` | Adding a thought from any app |

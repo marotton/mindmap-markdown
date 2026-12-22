@@ -36,13 +36,15 @@ struct AIAccess: Equatable {
         }
     }
 
-    static let enabledKey = "ai.enabled", askKey = "ai.ask", folderKey = "ai.folder", showChangesKey = "ai.showChanges"
+    static let enabledKey = "ai.enabled", askKey = "ai.ask", folderKey = "ai.folder", showChangesKey = "ai.showChanges", reviewKey = "ai.review"
 
     var isEnabled = false
     var abilities: Set<Ability> = []
     var ask = Ask.removing
     var folder: URL?
     var showsChanges = true
+    /// Changes to topics wait on the map until the person keeps or discards each one.
+    var reviews = false
 
     static func current(_ defaults: UserDefaults = .standard) -> AIAccess {
         func on(_ key: String, _ first: Bool) -> Bool { defaults.object(forKey: key) == nil ? first : defaults.bool(forKey: key) }
@@ -50,7 +52,7 @@ struct AIAccess: Equatable {
                         abilities: Set(Ability.allCases.filter { on($0.key, $0.isOnAtFirst) }),
                         ask: defaults.string(forKey: askKey).flatMap(Ask.init) ?? .removing,
                         folder: defaults.string(forKey: folderKey).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) },
-                        showsChanges: on(showChangesKey, true))
+                        showsChanges: on(showChangesKey, true), reviews: on(reviewKey, true))
     }
 
     func allows(_ ability: Ability) -> Bool { isEnabled && abilities.contains(ability) }
@@ -59,6 +61,8 @@ struct AIAccess: Equatable {
     var opensChangedMaps: Bool { showsChanges && allows(.show) }
 
     func mustAsk(_ ability: Ability) -> Bool {
+        // Reviewing a change on the map is already being asked.
+        if reviews, [.add, .edit, .delete].contains(ability) { return false }
         switch ask {
         case .always: return ability.changesMaps
         case .removing: return ability.removes

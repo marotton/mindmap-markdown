@@ -12,12 +12,14 @@ final class MindMapDocument: ReferenceFileDocument {
     static var readableContentTypes: [UTType] { [.markdownText, .plainText] }
     static var writableContentTypes: [UTType] { [.markdownText] }
 
-    @Published private(set) var root: MindNode
+    @Published private(set) var root: MindNode { didSet { review.update(root) } }
+    /// Changes AI apps suggested. They're never saved until the person keeps them.
+    @Published private(set) var review: Review
     /// The YAML block at the top of the file. Not part of undo: only `created` and any keys
     /// the user added by hand live here, and the app never edits those.
     private(set) var frontMatter: FrontMatter
 
-    init(root: MindNode = .blank) { self.root = root; frontMatter = FrontMatter() }
+    init(root: MindNode = .blank) { self.root = root; review = Review(root); frontMatter = FrontMatter() }
 
     required init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents,
@@ -28,7 +30,9 @@ final class MindMapDocument: ReferenceFileDocument {
             throw MapFileCheck.error(for: problem, fileName: configuration.file.filename ?? "This file")
         }
         let name = configuration.file.filename.map { ($0 as NSString).deletingPathExtension } ?? "Central Idea"
-        root = MarkdownCodec.parse(text, fallbackTitle: name)
+        let map = MarkdownCodec.parse(text, fallbackTitle: name)
+        root = map
+        review = Review(map)
         let fileCreated = configuration.file.fileAttributes[FileAttributeKey.creationDate.rawValue] as? Date
         frontMatter = FrontMatter.parse(text, fileCreated: fileCreated)
     }
@@ -57,6 +61,39 @@ final class MindMapDocument: ReferenceFileDocument {
         next.tidyConnections(previous: root)
         guard next != root else { return }
         replace(with: next, actionName: actionName, undo: undo)
+    }
+
+    // MARK: Suggestions from AI apps
+
+    func suggest(_ edits: [MapEdit], client: String) {
+        for edit in edits { review.add(edit, client: client, to: root) }
+    }
+
+    /// Makes suggested changes part of the map, as one step that can be undone.
+    func keep(_ ids: [UUID], undo: UndoManager?) {
+        var edits: [MapEdit] = [], next = root
+        for id in ids {
+            let some = review.take(id, from: next)
+            edits += some
+            some.forEach { _ = $0.apply(to: &next) }
+        }
+        guard !edits.isEmpty else { return }
+        apply(edits.count == 1 ? "Keep Suggestion" : "Keep Suggestions", undo: undo) { map in edits.forEach { _ = $0.apply(to: &map) } }
+        review.update(root)
+    }
+
+    func discard(_ id: UUID?) {
+        review.discard(id)
+        review.update(root)
+    }
+
+    /// Call before the person changes topics. Working on a suggested topic keeps it.
+    func adopt(_ topics: [UUID?], undo: UndoManager?) {
+        let ids = review.suggestions.filter { s in
+            if case .delete = s.edit { return false }
+            return topics.contains { $0.map { $0 == s.edit.topic || s.edit.creates.contains($0) } ?? false }
+        }.map(\.id)
+        if !ids.isEmpty { keep(ids, undo: undo) }
     }
 
     func replace(with next: MindNode, actionName: String, undo: UndoManager?) {
