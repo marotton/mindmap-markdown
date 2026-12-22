@@ -48,6 +48,7 @@ Based on the original version 1.0.4.
 
 ### Fixed
 
+- The Mermaid viewer no longer shows an example inside an indented code block as a chart.
 - The brain dump panel's text box is no longer hidden when the tab bar is showing. The top bar
   also stays visible while the mouse is over the tabs.
 
