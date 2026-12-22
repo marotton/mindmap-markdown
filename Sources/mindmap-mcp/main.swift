@@ -31,15 +31,18 @@ func connect() -> Int32? {
 }
 
 /// The app this program is inside of: …/Mindmap Markdown.app/Contents/MacOS/mindmap-mcp
-func startApp() {
+func startApp() -> Bool {
     let program = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]).resolvingSymlinksInPath()
     let app = program.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    guard app.pathExtension == "app" else { return }
+    guard app.pathExtension == "app", let id = Bundle(url: app)?.bundleIdentifier else { return false }
+    // With AI access off there's nothing to wait for, and no reason to open the app.
+    guard UserDefaults(suiteName: id)?.bool(forKey: "ai.enabled") == true else { return false }
     let open = Process()
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     open.arguments = ["-g", "-a", app.path]
     try? open.run()
     open.waitUntilExit()
+    return true
 }
 
 func writeAll(_ fd: Int32, _ data: Data) -> Bool {
@@ -113,9 +116,8 @@ var lastFailure = Date.distantPast
 func openConnection() -> Int32? {
     var fd = connect()
     // After a failure, don't make every message wait for the app again.
-    if fd == nil, environment["MINDMAP_SOCKET"] == nil, Date().timeIntervalSince(lastFailure) > 15 {
-        startApp()
-        for _ in 0..<50 where fd == nil { usleep(200_000); fd = connect() }
+    if fd == nil, environment["MINDMAP_SOCKET"] == nil, Date().timeIntervalSince(lastFailure) > 5 {
+        if startApp() { for _ in 0..<50 where fd == nil { usleep(200_000); fd = connect() } }
         if fd == nil { lastFailure = Date() }
     }
     return fd
