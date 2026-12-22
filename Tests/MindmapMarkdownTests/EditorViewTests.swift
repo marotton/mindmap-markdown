@@ -33,4 +33,32 @@ import XCTest
         XCTAssertFalse(window.isVisible)
         window.contentView = nil
     }
+
+    /// The tab bar makes the top bar taller. An accessory below the title does the same.
+    func testBrainDumpFieldClearsATallTopBar() throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for barHeight in [0, 40, 90] as [CGFloat] {
+            let bar = NSTitlebarAccessoryViewController()
+            bar.layoutAttribute = .bottom
+            bar.view = NSView(frame: CGRect(x: 0, y: 0, width: 900, height: barHeight))
+            if barHeight > 0 { window.addTitlebarAccessoryViewController(bar) }
+            let doc = MindMapDocument(root: MindNode(title: "Center", children: [MindNode(title: "Inbox", children: [MindNode(title: "x")])]))
+            window.contentView = NSHostingView(rootView: ContentView(document: doc))
+            window.layoutIfNeeded()
+            settle(0.8)
+            func find(_ v: NSView) -> NSTextField? {
+                if let f = v as? NSTextField, f.accessibilityLabel() == "Add a thought" { return f }
+                return v.subviews.lazy.compactMap(find).first
+            }
+            let field = try XCTUnwrap(find(window.contentView!))
+            let top = field.convert(field.bounds, to: nil).maxY
+            XCTAssertLessThan(top, window.contentLayoutRect.maxY - 8, "hidden behind a top bar with \(barHeight) extra points")
+            XCTAssertGreaterThan(top, window.contentLayoutRect.maxY - 60, "too far down with \(barHeight) extra points")
+            window.contentView = nil
+            if barHeight > 0 { bar.removeFromParent() }
+        }
+        XCTAssertFalse(window.isVisible)
+    }
 }
