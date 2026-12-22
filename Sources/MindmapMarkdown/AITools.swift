@@ -201,7 +201,9 @@ import CryptoKit
             }
         }
         try Task.checkCancellation()
+        // Settings may have changed while the question was open.
         guard access().allows(ability) else { throw Problem(message: "This was turned off in Settings.") }
+        guard maps().contains(file) else { throw Problem(message: "This map isn't shared anymore.") }
         if access().showsChanges, OpenMaps.find(file) == nil { try await openMap(file) }
 
         var touched: [UUID] = [], after: MindNode
@@ -294,7 +296,7 @@ import CryptoKit
     private func createMap(_ input: Input, _ client: String) async throws -> JSON {
         guard let folder else { throw Problem(message: "Creating maps needs a shared folder. The person can choose one in Settings.") }
         let title = try input.line("name")!, topics = try input.topics("topics", required: false)
-        let note = try input.note("note") ?? ""
+        let note = try input.note("note") ?? "", opens = try input.flag("open")
         let parts = (try input.text("folder", required: false) ?? "").split(separator: "/").map(String.init) + [title]
         guard parts.allSatisfy({ FileNameSync.sanitized($0) == $0 }) else {
             throw Problem(message: "That name can't be used for a file. Leave out / and :, and don't start with a period.")
@@ -313,10 +315,11 @@ import CryptoKit
         }
         try Task.checkCancellation()
         guard access().allows(.create) else { throw Problem(message: "This was turned off in Settings.") }
+        guard self.folder == folder else { throw Problem(message: "The shared folder has changed. Try again.") }
         let map = MindNode(title: title, children: topics, note: note)
         try MapOpener.write(map, to: file)
         // Showing it is a separate ability from creating it.
-        if access().allows(.show), try input.flag("open") ?? access().showsChanges { try await openMap(file) }
+        if access().allows(.show), opens ?? access().showsChanges { try await openMap(file) }
         return ["map": name(file), "revision": Self.revision(map), "topic": describe(map, [], depth: 100)]
     }
 
@@ -334,7 +337,7 @@ import CryptoKit
             }
         }
         try Task.checkCancellation()
-        guard access().allows(.trash), OpenMaps.find(file) == nil else { throw Problem(message: "The map can't be moved to the Trash now.") }
+        guard access().allows(.trash), OpenMaps.find(file) == nil, maps().contains(file) else { throw Problem(message: "The map can't be moved to the Trash now.") }
         try FileManager.default.trashItem(at: file, resultingItemURL: nil)
         return ["map": name(file), "in_trash": true]
     }

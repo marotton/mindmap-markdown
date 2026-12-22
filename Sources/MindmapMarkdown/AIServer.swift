@@ -231,6 +231,8 @@ final class SocketListener: @unchecked Sendable {
 
     @Published private(set) var waiting: [Item] = []
     private var panel: NSPanel?
+    /// Off in tests.
+    var showsWindow = true
 
     func ask(_ question: AITools.Question) async -> Bool {
         let box = AnswerBox()
@@ -264,6 +266,7 @@ final class SocketListener: @unchecked Sendable {
     }
 
     private func refresh() {
+        guard showsWindow else { return }
         guard !waiting.isEmpty else { panel?.orderOut(nil); return }
         if panel == nil {
             let p = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 420, height: 200), styleMask: [.nonactivatingPanel, .borderless],

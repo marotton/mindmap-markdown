@@ -163,6 +163,22 @@ import XCTest
         XCTAssertFalse(try text("maps/Trip.md").contains("No"))
     }
 
+    func testSharingCanStopWhileAQuestionIsOpen() async throws {
+        access.ask = .always
+        let now = try await revision(), saved = try text("maps/Trip.md"), shared = access.folder
+        for other in [nil, folder.appendingPathComponent("maps/work")] as [URL?] {
+            tools.ask = { [unowned self] _ in access.folder = other; return true }
+            access.folder = shared
+            await fails("add_topics", ["map": "Trip", "revision": now, "parent": "0", "topics": ["x"]], "isn't shared anymore")
+            access.folder = shared
+            await fails("create_map", ["name": "New"], "folder has changed")
+            access.folder = shared
+            await fails("trash_map", ["map": "Trip"], "can't be moved")
+        }
+        XCTAssertEqual(try text("maps/Trip.md"), saved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("maps/New.md").path))
+    }
+
     // MARK: Files
 
     func testCreatingAndTrashingMaps() async throws {
@@ -176,6 +192,8 @@ import XCTest
         await fails("create_map", ["name": "Trip"], "already exists"); XCTAssertEqual(try text("maps/Trip.md"), before)
         for bad in ["a/b", "../x", ".hidden", "a:b"] { await fails("create_map", ["name": bad], "can't be used") }
         await fails("create_map", ["name": "x", "folder": "../out"], "can't be used")
+        await fails("create_map", ["name": "Half", "open": "yes"], "true or false")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("maps/Half.md").path), "nothing is made when the request is wrong")
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("outside"), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("maps/door"), withDestinationURL: folder.appendingPathComponent("outside"))
         await fails("create_map", ["name": "x", "folder": "door"], "isn't shared"); await fails("create_map", ["name": "x", "folder": "door/deep"], "isn't shared")
@@ -273,6 +291,29 @@ import XCTest
         send(s, ["jsonrpc": "2.0", "method": "notifications/cancelled", "params": ["requestId": 1]])
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(try text("maps/Trip.md"), saved); XCTAssertTrue(sent().isEmpty)
+    }
+
+    func testDisconnectingCancelsAnOpenQuestion() async throws {
+        let (s, sent) = session(), now = try await revision(), saved = try text("maps/Trip.md"), panel = ApprovalPanel()
+        access.ask = .always
+        // The real queue of questions, without its window.
+        panel.showsWindow = false
+        tools.ask = { await panel.ask($0) }
+        send(s, modern(1, "tools/call", ["name": "add_topics", "arguments": ["map": "Trip", "revision": now, "parent": "0", "topics": ["late"]]]))
+        for _ in 0..<100 where panel.waiting.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(panel.waiting.count, 1)
+        s.close()
+        for _ in 0..<100 where !panel.waiting.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(panel.waiting.isEmpty, "the question goes away")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try text("maps/Trip.md"), saved); XCTAssertTrue(sent().isEmpty)
+        // And a question that is answered goes through, once.
+        async let yes = panel.ask(.init(client: "c", summary: "s", details: []))
+        for _ in 0..<100 where panel.waiting.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let item = panel.waiting[0]
+        item.answer(true); item.answer(false)
+        let answer = await yes
+        XCTAssertTrue(answer)
     }
 
     // MARK: The real helper, over a real socket
