@@ -60,6 +60,18 @@ enum MapFileCheck {
             line.range(of: pattern, options: .regularExpression) != nil
         }
         var fence: String?
+        var openBullets: [Int] = []          // indents of the bullets the current line sits under
+        /// Four or more spaces beyond what the list allows make a line indented code, not a bullet.
+        func isBullet(_ line: String) -> Bool {
+            let line = line.replacingOccurrences(of: "\t", with: "    ")
+            guard matches(line, #"^ *[-*+](\s{1,4}\S|\s+$)"#) else { return false }
+            let indent = line.prefix { $0 == " " }.count
+            while let last = openBullets.last, last > indent { openBullets.removeLast() }
+            if openBullets.last == indent { return true }
+            guard indent <= (openBullets.last.map { $0 + 5 } ?? 3) else { return false }
+            openBullets.append(indent)
+            return true
+        }
         for line in body {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let open = fence {
@@ -72,8 +84,12 @@ enum MapFileCheck {
             } else if matches(line, #"^ {0,3}(-{3,}|([*_])[ \t]*(\2[ \t]*){2,})[ \t]*$"#) {
                 // "- ---" is a bullet the app itself writes, so spaced dashes are not dividers.
                 add("divider lines")
-            } else if matches(line, #"^ {0,3}#{1,6}(\s|$)"#) || matches(line, #"^[ \t]*[-*+]\s"#) {
+            } else if matches(line, #"^ {0,3}#{1,6}(\s|$)"#) {
+                openBullets = []
+            } else if isBullet(line) {
                 continue
+            } else if matches(line, #"^[ \t]*[-*+]\s"#) {
+                add("indented code")
             } else if trimmed.hasPrefix("<!--") {
                 add("comments")
             } else if trimmed.hasPrefix("|") {

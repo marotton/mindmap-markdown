@@ -14,7 +14,7 @@ Based on the original version 1.0.4.
 - Files open only if the front matter says `type: mindmap`. Other files are refused with a
   message and are not changed.
 - Maps holding content the app can't keep are refused, and the message names what was found:
-  code blocks, tables, comments, quotes, numbered lists, divider lines or paragraphs.
+  code blocks (fenced or indented), tables, comments, quotes, numbered lists, divider lines or paragraphs.
 - Tests for opening and saving files. Run them with `swift test`.
 - This changelog.
 

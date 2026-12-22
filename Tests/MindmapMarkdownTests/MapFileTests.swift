@@ -25,11 +25,27 @@ final class MapFileTests: XCTestCase {
         XCTAssertEqual(check("# M\n\n```swift\n- not a topic\n```\n"), .unsupported(["code blocks"]))
         XCTAssertEqual(check("# M\n\n| A | B |\n|---|---|\n"), .unsupported(["tables"]))
         XCTAssertEqual(check("# M\n\n<!-- note -->\n"), .unsupported(["comments"]))
+        XCTAssertEqual(check("# M\n\n-\n"), .unsupported(["paragraphs"]))
         XCTAssertEqual(check("# M\n\n> said\n"), .unsupported(["quotes"]))
         XCTAssertEqual(check("# M\n\n1. first\n"), .unsupported(["numbered lists"]))
         XCTAssertEqual(check("# M\n\n- a\n\n---\n\n* * *\n"), .unsupported(["divider lines"]))
         XCTAssertEqual(check("# M\n\nIntro.\n\n- a\n  more\n"), .unsupported(["paragraphs"]))
         XCTAssertEqual(check("# M\n\nIntro.\n\n~~~\nx\n~~~\n"), .unsupported(["paragraphs", "code blocks"]))
+    }
+
+    func testIndentedCodeIsNotABullet() {
+        XCTAssertEqual(check("# M\n\n    - code\n"), .unsupported(["indented code"]))
+        XCTAssertEqual(check("# M\n\n\t- code\n"), .unsupported(["indented code"]))
+        XCTAssertEqual(check("# M\n\n- a\n\n## B\n\n    - code\n"), .unsupported(["indented code"]))
+        XCTAssertEqual(check("# M\n\n- a\n\n      - code\n"), .unsupported(["indented code"]))
+        XCTAssertEqual(check("# M\n\n-     code\n"), .unsupported(["indented code"]))
+    }
+
+    func testNestedBulletsOpenWithAnyUsualIndent() {
+        for unit in ["  ", "   ", "    ", "\t"] {
+            let body = "# M\n\n- a\n\(unit)- b\n\(unit)\(unit)- c\n\n\(unit)- d\n- e\n"
+            XCTAssertNil(check(body), body)
+        }
     }
 
     func testErrorNamesFileAndContent() {
