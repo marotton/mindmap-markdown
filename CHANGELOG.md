@@ -30,6 +30,7 @@ Based on the original version 1.0.4.
 - **Focus** (⇧⌘F) fades everything outside the selected branch.
 - **Tasks** have a checkbox you can click, and branches show progress such as 2/5. ⌘L turns a
   topic into a task and ⌘Return completes it.
+- **Right-click menu** on topics: make a task, mark it done, rename, add a note or delete.
 - **Tags**: `#tag` in a topic is recognized, and the filter menu shows only matching topics.
 - **Saved filters** by tag, task and words. A filter can fade or hide everything else, select what it
   finds, and color it on every map.
