@@ -36,7 +36,9 @@ func startApp() -> Bool {
     let app = program.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     guard app.pathExtension == "app", let id = Bundle(url: app)?.bundleIdentifier else { return false }
     // With AI access off there's nothing to wait for, and no reason to open the app.
-    guard UserDefaults(suiteName: id)?.bool(forKey: "ai.enabled") == true else { return false }
+    // (UserDefaults can't be asked by name here, because this program is part of the app's bundle.)
+    CFPreferencesAppSynchronize(id as CFString)
+    guard CFPreferencesGetAppBooleanValue("ai.enabled" as CFString, id as CFString, nil) else { return false }
     let open = Process()
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     open.arguments = ["-g", "-a", app.path]
