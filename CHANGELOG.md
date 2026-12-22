@@ -29,6 +29,9 @@ Based on the original version 1.0.4.
 - **Tags**: `#tag` in a topic is recognized, and the tag menu shows only matching topics.
 - **Command palette** (⌘K) runs any command and jumps to any topic. The same commands are in the
   new Map menu.
+- **Mermaid viewer** (⇧⌘M, or **File ▸ View Mermaid Charts…**). Shows every chart in a note, or a
+  `.mmd` or `.mermaid` file, in its own window. The file is only read, and charts can't run
+  scripts or use the network. Uses [Mermaid](https://mermaid.js.org) 13.0.0 (MIT), included in the app.
 - **PDF and OPML export**, next to PNG. OPML includes the inbox.
 - **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
   existing window options. The protections are on unless you turn them off.
