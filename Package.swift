@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .executableTarget(name: "MindmapMarkdown", path: "Sources/MindmapMarkdown",
                           resources: [.copy("Themes"), .copy("Mermaid")]),
+        .executableTarget(name: "mindmap-mcp", path: "Sources/mindmap-mcp"),
         .testTarget(name: "MindmapMarkdownTests", dependencies: ["MindmapMarkdown"])
     ]
 )

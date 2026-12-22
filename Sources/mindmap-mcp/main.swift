@@ -1,0 +1,208 @@
+// The program AI apps start to use Mindmap Markdown. It passes MCP messages between the AI app
+// (standard input and output) and the running app (a private socket), and starts the app if
+// needed. It never reads or changes maps itself.
+//
+// It also works as a command: "mindmap-mcp tools" and "mindmap-mcp call read_map '{…}'".
+import Darwin
+import Foundation
+
+let environment = ProcessInfo.processInfo.environment
+let socketPath = environment["MINDMAP_SOCKET"]
+    ?? NSHomeDirectory() + "/Library/Application Support/Mindmap Markdown/ai.sock"
+
+func connect() -> Int32? {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { return nil }
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    let bytes = Array(socketPath.utf8) + [0]
+    guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { close(fd); return nil }
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+    let ok = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    if ok == 0 {
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        return fd
+    }
+    close(fd)
+    return nil
+}
+
+/// The app this program is inside of: …/Mindmap Markdown.app/Contents/MacOS/mindmap-mcp
+func startApp() -> Bool {
+    let program = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]).resolvingSymlinksInPath()
+    let app = program.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard app.pathExtension == "app", let id = Bundle(url: app)?.bundleIdentifier else { return false }
+    // With AI access off there's nothing to wait for, and no reason to open the app.
+    // (UserDefaults can't be asked by name here, because this program is part of the app's bundle.)
+    CFPreferencesAppSynchronize(id as CFString)
+    guard CFPreferencesGetAppBooleanValue("ai.enabled" as CFString, id as CFString, nil) else { return false }
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = ["-g", "-a", app.path]
+    try? open.run()
+    open.waitUntilExit()
+    return true
+}
+
+func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+    data.withUnsafeBytes { raw in
+        var sent = 0
+        while sent < raw.count {
+            let n = Darwin.write(fd, raw.baseAddress! + sent, raw.count - sent)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { return false }
+            sent += n
+        }
+        return true
+    }
+}
+
+let output = NSLock()
+/// Requests that haven't been answered yet.
+var unanswered = 0
+func reply(_ data: Data) {
+    output.lock()
+    defer { output.unlock() }
+    for line in data.split(separator: 10) {
+        if let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any], message["method"] == nil { unanswered -= 1 }
+    }
+    _ = writeAll(STDOUT_FILENO, data)
+}
+func expectAnswer(_ line: Data) {
+    guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any], message["id"] != nil,
+          let method = message["method"] as? String, method != "subscriptions/listen" else { return }
+    output.lock()
+    unanswered += 1
+    output.unlock()
+}
+
+/// Tells the AI app why nothing happened, in the answer it's waiting for.
+func explain(_ line: Data) {
+    guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any], message["method"] != nil,
+          let id = message["id"] else { return }
+    let text = "Mindmap Markdown isn't accepting AI apps. Open it and turn on Settings > AI Access."
+    let answer: [String: Any] = ["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": text]]
+    if let data = try? JSONSerialization.data(withJSONObject: answer) { reply(data + Data("\n".utf8)) }
+}
+
+var app: Int32?
+let state = NSLock()
+func current() -> Int32? { state.lock(); defer { state.unlock() }; return app }
+
+/// Copies everything the app sends to the AI app, until the app goes away.
+func listen(_ fd: Int32) {
+    Thread.detachNewThread {
+        var buffer = [UInt8](repeating: 0, count: 65536), pending = Data()
+        while true {
+            let n = read(fd, &buffer, buffer.count)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { break }
+            pending.append(contentsOf: buffer[0..<n])
+            // Only whole messages go out, so an app that quits midway can't break the stream.
+            if let end = pending.lastIndex(of: 10) {
+                reply(Data(pending[...end]))
+                pending = Data(pending[(end + 1)...])
+            }
+        }
+        state.lock()
+        if app == fd { app = nil }
+        state.unlock()
+        close(fd)
+    }
+}
+
+var lastFailure = Date.distantPast
+func openConnection() -> Int32? {
+    var fd = connect()
+    // After a failure, don't make every message wait for the app again.
+    if fd == nil, environment["MINDMAP_SOCKET"] == nil, Date().timeIntervalSince(lastFailure) > 5 {
+        if startApp() { for _ in 0..<50 where fd == nil { usleep(200_000); fd = connect() } }
+        if fd == nil { lastFailure = Date() }
+    }
+    return fd
+}
+
+func connected() -> Int32? {
+    if let fd = current() { return fd }
+    guard let fd = openConnection() else { return nil }
+    state.lock(); app = fd; state.unlock()
+    listen(fd)
+    return fd
+}
+
+// MARK: As a command
+
+func runCommand(_ arguments: [String]) -> Int32 {
+    func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+    let usage = """
+    Usage:
+      mindmap-mcp                       speak MCP over standard input and output
+      mindmap-mcp tools                 list what you can do, as JSON
+      mindmap-mcp call <tool> ['{…}']   use a tool, with its arguments as JSON. "-" reads them from standard input.
+    """
+    var params: [String: Any] = ["_meta": [
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": [String: Any](),
+        "io.modelcontextprotocol/clientInfo": ["name": "Command line", "version": "1"],
+    ] as [String: Any]]
+    let method: String
+    switch (arguments[0], arguments.count) {
+    case ("tools", 1): method = "tools/list"
+    case ("call", 2...3):
+        method = "tools/call"
+        params["name"] = arguments[1]
+        var json = arguments.count == 3 ? arguments[2] : "{}"
+        if json == "-" { json = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) }
+        guard let values = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            say("The arguments must be a JSON object."); return 2
+        }
+        params["arguments"] = values
+    case ("help", _), ("--help", _), ("-h", _): print(usage); return 0
+    default: say(usage); return 2
+    }
+    guard let fd = openConnection() else {
+        say("Mindmap Markdown isn't accepting AI apps. Open it and turn on Settings > AI Access."); return 1
+    }
+    let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+    guard let data = try? JSONSerialization.data(withJSONObject: request), writeAll(fd, data + Data("\n".utf8)) else { return 1 }
+    var answer = Data(), buffer = [UInt8](repeating: 0, count: 65536)
+    while !answer.contains(10) {
+        let n = read(fd, &buffer, buffer.count)
+        if n < 0 && errno == EINTR { continue }
+        if n <= 0 { say("Mindmap Markdown closed the connection."); return 1 }
+        answer.append(contentsOf: buffer[0..<n])
+    }
+    guard let message = try? JSONSerialization.jsonObject(with: answer.prefix { $0 != 10 }) as? [String: Any] else { return 1 }
+    if let error = message["error"] as? [String: Any] { say(error["message"] as? String ?? "It didn't work."); return 1 }
+    let result = message["result"] as? [String: Any] ?? [:]
+    if let tools = result["tools"] {
+        let text = try? JSONSerialization.data(withJSONObject: tools, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        print(String(decoding: text ?? Data(), as: UTF8.self)); return 0
+    }
+    let text = ((result["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
+    if result["isError"] as? Bool == true { say(text); return 1 }
+    print(text)
+    return 0
+}
+
+if CommandLine.arguments.count > 1 { exit(runCommand(Array(CommandLine.arguments.dropFirst()))) }
+
+// MARK: As an MCP server
+
+while let line = readLine(strippingNewline: true) {
+    guard !line.isEmpty else { continue }
+    let data = Data(line.utf8)
+    expectAnswer(data)
+    if let fd = connected(), writeAll(fd, data + Data("\n".utf8)) { continue }
+    explain(data)
+}
+// The AI app closed the connection. Let answers that are on their way finish.
+for _ in 0..<100 {
+    output.lock()
+    let left = unanswered
+    output.unlock()
+    if left <= 0 || current() == nil { break }
+    usleep(50_000)
+}

@@ -25,6 +25,8 @@ struct MapCanvas: View {
     var actions: MapActions? = nil
     /// Topics to show at full strength while focusing or filtering. `nil` = all of them.
     var bright: Set<UUID>? = nil
+    /// Topics an AI app just changed.
+    var marked: Set<UUID> = []
 
     private func opacity(_ id: UUID) -> Double { bright?.contains(id) == false ? 0.15 : 1 }
 
@@ -37,7 +39,7 @@ struct MapCanvas: View {
             ForEach(layout.nodes) { node in
                 NodeView(node: node, theme: theme,
                          selected: node.id == selection && editing == nil,
-                         isDropTarget: node.id == dropTarget,
+                         isDropTarget: node.id == dropTarget, isMarked: marked.contains(node.id),
                          hideText: node.id == editing,
                          toggleDone: actions.map { a in { a.toggleDone(node.id) } },
                          openNote: actions.map { a in { a.openNote(node.id) } }, openLink: actions?.openLink)
@@ -152,6 +154,7 @@ struct NodeView: View {
     let theme: Theme
     let selected: Bool
     let isDropTarget: Bool
+    var isMarked = false
     let hideText: Bool
     var toggleDone: (() -> Void)? = nil
     var openNote: (() -> Void)? = nil
@@ -194,7 +197,7 @@ struct NodeView: View {
     private var spoken: String {
         [node.label, node.isDone.map { $0 ? "done" : "to do" },
          node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" },
-         node.note.isEmpty ? nil : "has a note",
+         isMarked ? "changed by an AI app" : nil, node.note.isEmpty ? nil : "has a note",
          node.links.isEmpty ? nil : "links to " + node.links.map(\.shown).joined(separator: " and ")]
             .compactMap { $0 }.joined(separator: ", ")
     }
@@ -256,6 +259,8 @@ struct NodeView: View {
                     shape.inset(by: -4).stroke(theme.accent, lineWidth: 2.5)
                 } else if isDropTarget {
                     shape.inset(by: -5).stroke(theme.accent, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                } else if isMarked {
+                    shape.inset(by: -3).stroke(theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 }
             }
             .accessibilityElement(children: .ignore)

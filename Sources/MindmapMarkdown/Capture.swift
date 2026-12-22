@@ -11,42 +11,15 @@ enum Capture {
         UserDefaults.standard.string(forKey: fileKey).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
     }
 
-    enum Failure: LocalizedError {
-        case missing(String), unreadable(String)
-        var errorDescription: String? {
-            switch self {
-            case .missing(let name): return "“\(name)” can’t be found. Choose another map in Settings."
-            case .unreadable(let name): return "“\(name)” can’t be read."
-            }
-        }
+    /// Adds to a map that isn't open.
+    static func add(_ thought: String, toFile file: URL) throws {
+        do { try MapStore.update(file) { $0.addToInbox(MindNode(title: oneLine(thought))) } }
+        catch MapStore.Failure.missing(let name) { throw Missing(name: name) }
     }
 
-    /// Captures take turns, so two at once can't both start from the same old file.
-    private static let turn = NSLock()
-
-    /// Adds to a map that isn't open. The file is checked first, whatever the settings say,
-    /// because nobody is looking at it when it's saved.
-    static func add(_ thought: String, toFile file: URL) throws {
-        turn.lock()
-        defer { turn.unlock() }
-        guard FileManager.default.fileExists(atPath: file.path) else { throw Failure.missing(file.lastPathComponent) }
-        var coordination: NSError?, result: Result<Void, Error> = .success(())
-        NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &coordination) { url in
-            result = Result {
-                guard let text = try? String(contentsOf: url, encoding: .utf8) else { throw Failure.unreadable(file.lastPathComponent) }
-                if let problem = MapFileCheck.problem(in: text) {
-                    throw MapFileCheck.error(for: problem, fileName: file.lastPathComponent)
-                }
-                let before = MarkdownCodec.parse(text)
-                var map = before
-                map.addToInbox(MindNode(title: oneLine(thought)))
-                map.tidyInbox(previous: before)
-                let saved = MarkdownCodec.serialize(map, frontMatter: FrontMatter.parse(text))
-                try Data(saved.utf8).write(to: url, options: .atomic)
-            }
-        }
-        if let coordination { throw coordination }
-        try result.get()
+    struct Missing: LocalizedError {
+        let name: String
+        var errorDescription: String? { "“\(name)” can’t be found. Choose another map in Settings." }
     }
 
     /// Adds to the map's window if it's open, so the two can't overwrite each other.
@@ -108,28 +81,6 @@ enum Capture {
             try Data(MarkdownCodec.serialize(map).utf8).write(to: url, options: .atomic)
             UserDefaults.standard.set(url.path, forKey: fileKey)
         } catch { NSAlert(error: error).runModal() }
-    }
-}
-
-/// The maps that have a window, so other parts of the app can change them safely.
-@MainActor enum OpenMaps {
-    private struct Entry { weak var document: MindMapDocument?; weak var window: NSWindow? }
-    private static var entries: [Entry] = []
-
-    static func register(_ document: MindMapDocument, _ window: NSWindow) {
-        entries.removeAll { $0.document == nil || $0.window == nil || $0.window === window }
-        entries.append(Entry(document: document, window: window))
-    }
-
-    static func find(_ file: URL) -> (document: MindMapDocument, undo: UndoManager?)? {
-        let wanted = file.resolvingSymlinksInPath().standardizedFileURL
-        for entry in entries {
-            guard let document = entry.document, let window = entry.window,
-                  let holder = NSDocumentController.shared.document(for: window),
-                  holder.fileURL?.resolvingSymlinksInPath().standardizedFileURL == wanted else { continue }
-            return (document, holder.undoManager)
-        }
-        return nil
     }
 }
 
