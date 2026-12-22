@@ -27,6 +27,12 @@ import XCTest
         XCTAssertEqual(MindLayout(root: some, style: .balanced, look: look)[map.children[0].id]?.progress, "0/1")
     }
 
+    func testWhatHidesAMatchUnfolds() {
+        var m = n("M", [n("a #x", [n("b #x", [n("c")])]), n("d", [n("e")])])
+        m.fold(toLevel: 1); m.children[0].children[0].collapsed = true
+        XCTAssertEqual(m.foldedAbove(m.matches(TopicFilter(tags: ["x"]))), [m.children[0].id], "a match that hides another match, but not one that hides nothing wanted")
+    }
+
     func testSaving() {
         let suite = "filters-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!, s = FilterStore(defaults)
         defer { defaults.removePersistentDomain(forName: suite) }

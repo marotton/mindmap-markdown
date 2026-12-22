@@ -680,8 +680,12 @@ struct ContentView: View {
         guard let filter = ui.filter else { return }
         // Only what can be seen on the map. Folded branches open first.
         let ids = shown.arranged.matches(filter).filter { $0 != root.id }
-        guard let first = ids.first else { NSSound.beep(); return }
-        let folded = shown.withParents(Set(ids)).subtracting(ids).filter { shown.find($0)?.collapsed == true }
+        guard let first = ids.first else {
+            // The center can't be changed together with others, but it can be what was looked for.
+            if filter.matches(root) { ui.extra = []; ui.selection = root.id; canvasFocused = true } else { NSSound.beep() }
+            return
+        }
+        let folded = shown.foldedAbove(ids)
         if !folded.isEmpty { document.apply("Expand", undo: undoManager) { map in folded.forEach { map.update($0) { $0.collapsed = false } } } }
         select(first, with: Set(ids))
         canvasFocused = true

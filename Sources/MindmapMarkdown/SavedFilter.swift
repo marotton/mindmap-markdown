@@ -51,6 +51,19 @@ extension MindNode {
         return ids
     }
 
+    /// Folded topics that hide any of these.
+    func foldedAbove(_ topics: [UUID]) -> Set<UUID> {
+        let wanted = Set(topics)
+        var ids: Set<UUID> = []
+        @discardableResult func visit(_ n: MindNode) -> Bool {
+            let below = n.children.map(visit).contains(true)
+            if below, n.collapsed { ids.insert(n.id) }
+            return below || wanted.contains(n.id)
+        }
+        visit(self)
+        return ids
+    }
+
     /// The map with only these topics and what's above them.
     func keeping(_ topics: Set<UUID>) -> MindNode {
         let keep = withParents(topics)
