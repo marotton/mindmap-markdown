@@ -32,6 +32,15 @@ struct MapLink: Equatable {
         }
     }
 
+    /// Names for links in one topic. Links that show the same words use their target instead.
+    static func names(_ links: [MapLink]) -> [(name: String, link: MapLink)] {
+        var seen: Set<String> = []
+        return links.filter { seen.insert($0.target.lowercased()).inserted }.map { link in
+            let twins = links.filter { $0.shown == link.shown && $0.target.lowercased() != link.target.lowercased() }
+            return (twins.isEmpty ? link.shown : link.target, link)
+        }
+    }
+
     /// Where to create the map a link asks for, so that the link then finds it: next to the
     /// current map, or for `[[folder/name]]` in that folder of the library. `nil` if the name
     /// can't be a file name.

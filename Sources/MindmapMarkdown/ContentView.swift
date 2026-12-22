@@ -46,7 +46,7 @@ struct ContentView: View {
     private func editor(topBar: CGFloat) -> some View {
         HStack(spacing: 0) {
             if ui.showInbox {
-                InboxPanel(items: root.inbox, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
+                InboxPanel(items: root.inbox, found: ui.foundThought, target: fileTarget.shown, theme: theme, topBar: topBar, draft: $ui.thought,
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
@@ -76,7 +76,7 @@ struct ContentView: View {
                             ui.selection = map.id
                         }, close: { ui.versions = nil })
         }
-        .onChange(of: ui.selection) { _, _ in loadNote() }
+        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil }
         // An undo or any other change to the note replaces the draft. Storing the draft itself
         // must not, or the line break just typed would disappear.
         .onChange(of: ui.selection.flatMap { root.find($0)?.note }) { _, note in
@@ -489,7 +489,10 @@ struct ContentView: View {
             guard node.children.indices.contains(i) else { return }
             node = node.children[i]
         }
-        if root.arranged.find(node.id) != nil { reveal(node.id) } else { ui.showInbox = true }
+        if root.arranged.find(node.id) != nil { reveal(node.id); return }
+        ui.showInbox = true
+        // The panel lists whole thoughts, so a match inside one points to the thought it's in.
+        ui.foundThought = root.inbox.first { $0.find(node.id) != nil }?.id
     }
 
     /// The visible topic right after this one, in the same list.
@@ -538,8 +541,8 @@ struct ContentView: View {
             MapCommand(title: ui.focusMode ? "Turn Off Focus" : "Focus on Selected Branch", group: .view,
                        key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
         ]
-        for (i, link) in (node?.links ?? []).enumerated() where !list.contains(where: { $0.title == "Open “\(link.shown)”" }) {
-            list.append(MapCommand(title: "Open “\(link.shown)”", group: .link,
+        for (i, (name, link)) in MapLink.names(node?.links ?? []).enumerated() {
+            list.append(MapCommand(title: "Open “\(name)”", group: .link,
                                    key: i == 0 ? key("l", [.command, .option]) : nil) { follow(link) })
         }
         for (i, s) in LayoutStyle.allCases.enumerated() {
@@ -884,6 +887,8 @@ final class EditorUIState: ObservableObject {
     @Published var showInbox = false
     @Published var inboxFocus = 0
     @Published var thought = ""
+    /// A thought that search led to, marked in the panel.
+    @Published var foundThought: UUID?
     @Published var focusMode = false
     @Published var tag: String?
     @Published var showPalette = false

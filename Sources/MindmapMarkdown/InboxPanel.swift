@@ -3,6 +3,7 @@ import SwiftUI
 /// The brain dump: type thoughts in any order, then click each one to file it on the map.
 struct InboxPanel: View {
     let items: [MindNode]
+    var found: UUID? = nil
     /// Label of the topic a click files under.
     let target: String
     let theme: Theme
@@ -31,10 +32,13 @@ struct InboxPanel: View {
             } else {
                 Text("To arrange").font(.callout.weight(.semibold)).foregroundStyle(theme.muted)
                     .padding(.bottom, 2)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(items) { item in row(item) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(items) { item in row(item) }
+                        }
                     }
+                    .onChange(of: found, initial: true) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
                 }
                 Text("Click a thought to add it under “\(target)”, or drag it onto the map.")
                     .font(.callout).foregroundStyle(theme.muted).padding(.top, 10)
@@ -61,10 +65,14 @@ struct InboxPanel: View {
                 }
             }
             .padding(.vertical, 8)
+            .background {
+                if item.id == found { RoundedRectangle(cornerRadius: 6).fill(theme.accent.opacity(0.14)).padding(.horizontal, -6) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .draggable(item.id.uuidString)
+        .accessibilityAddTraits(item.id == found ? .isSelected : [])
         .contextMenu {
             Button("Add Under “\(target)”") { file(item.id) }
             Button("Delete", role: .destructive) { delete(item.id) }
