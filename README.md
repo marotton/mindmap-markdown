@@ -24,9 +24,11 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Dump first, arrange later.** Type thoughts in any order, then file each one with a click.
 - **Capture from anywhere.** A shortcut adds a thought to your map without leaving the app you're in.
 - **Five views.** Two-sided, right, top-down, outline and a Kanban board.
+- **Map and outline side by side.** Work in either one, and the other follows.
 - **Present.** Go through a map full screen, with your notes to yourself.
 - **Links to a topic** that work from any app.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
+- **Every task in one list.** See what's left to do in all your maps, and jump to any of it.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
 - **Lines between topics.** Connect ideas on different branches, with words on the line if you like.
 - **Links.** `[[Another map]]` on a topic opens that map with a click.
@@ -97,6 +99,7 @@ same name, so installing one replaces the other.
 | Split a topic in two while renaming it | **⌥Return** at the split |
 | Merge a topic with the next one | **⌘J** |
 | Copy, cut or paste topics | **⌘C**, **⌘X** or **⌘V** |
+| Paste "milk, eggs, bread" as three topics | **⇧⌘V** |
 | Duplicate a topic | **⌘D** |
 | Copy a link to a topic | **⌃⌘C** |
 | Select several topics | **⇧↑** or **⇧↓**, or **⌘A** for all |
@@ -120,6 +123,7 @@ same name, so installing one replaces the other.
 | To do this | Press |
 |---|---|
 | Find any command, or a topic in any of your maps | **⌘K** |
+| See the tasks to do in all your maps | **⌃⌘T** |
 | Open the map a topic links to | **⌥⌘L** |
 | Move between topics | **Arrow keys** |
 | Fold or unfold a topic | **Space** |
@@ -132,6 +136,7 @@ same name, so installing one replaces the other.
 | Top-down view | **⌘3** |
 | Outline view | **⌘4** |
 | Board view | **⌘5** |
+| Show or hide the outline beside the map | **⌥⌘O** |
 | Move a card to the next column | **⌘←** or **⌘→** |
 | Present the map | **⌥⌘P** |
 | Zoom in or out | **⌘=** or **⌘-** |
@@ -209,6 +214,10 @@ same map, so moving a card moves the topic everywhere.
 
 <img src="docs/images/view-board.webp" alt="A map shown as a board with three columns, To do, Doing and Done, and cards with checkboxes" width="760">
 
+**Outline beside the map.** **⌥⌘O** shows the outline on the right, next to any other view. Select, type,
+drag or fold on either side and the other one follows. The arrow keys and zoom are for the side you
+clicked last. Drag the line between them to change the width.
+
 **Present.** **⌥⌘P** shows the whole map, then each branch, full screen. Use the arrow keys, the space
 bar or a click to go on, and **Esc** to stop. Notes are for you: with a second display they're
 shown there, with the time and what comes next, and **N** shows them on the slide. **Map ▸ Present Selected
@@ -220,6 +229,11 @@ The first link adds a short ID to the topic in the file, so the link keeps worki
 move the topic. If you move the file itself, the link finds it only while it's in **File ▸ Open Recent**.
 
 **Tasks.** A branch with tasks under it shows how many are done, such as 2/4.
+
+**Tasks in all maps.** **⌃⌘T** opens a window with every task to do in the maps in the same vault or
+folder. Type to look for words, a `#tag` or a map's name. Click a task, or press **Return**, to open its map
+there. The window stays open, so you can go from one to the next. Open maps count as they are on screen,
+and files that iCloud hasn't downloaded are left out.
 
 **Notes.** A note is saved as ordinary paragraphs under its topic, so other Markdown apps show it
 too. If a line in a note would mean something else in Markdown, such as `- like this`, the app saves
@@ -237,6 +251,9 @@ them, or make them tasks and mark them done.
 indented lines keep their levels, and other text becomes notes, so an AI chat's answer can go
 straight onto the map. A Mermaid mind map or flowchart becomes topics and lines. Copied topics paste
 into other apps as a Markdown list. The Map menu also copies the whole map as Markdown or Mermaid.
+
+**Paste as List.** **⇧⌘V** makes a topic of each thing in a list on one line. It splits at tabs, or else at
+semicolons, or else at commas, but not inside brackets or quotes, or in a number such as 1,000.
 
 **Find and replace.** Looks in topics and notes. Words inside a `[[link]]` are found but not
 replaced, because that would change where the link goes.

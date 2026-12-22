@@ -157,12 +157,13 @@ struct MindLayout {
 
     /// `counting` is the whole map, when `root` leaves out some topics. Progress such as 1/2
     /// then still counts all tasks.
-    init(root: MindNode, style: LayoutStyle, look: NodeStyle, counting whole: MindNode? = nil) {
+    /// `beside` is for the outline next to the map: its lines fit the width, with less space around.
+    init(root: MindNode, style: LayoutStyle, look: NodeStyle, counting whole: MindNode? = nil, beside width: CGFloat? = nil) {
         self.style = style
         var tasks: [UUID: (done: Int, total: Int)] = [:]
         func count(_ n: MindNode) { tasks[n.id] = n.progress; n.children.forEach(count) }
         if let whole { count(whole) }
-        let maxTextWidth = style == .outline ? 520 : style == .board ? Self.columnWidth - 96 : NodeStyle.maxTextWidth
+        let maxTextWidth = style == .outline ? width.map { min(max($0 - 150, 150), 520) } ?? 520 : style == .board ? Self.columnWidth - 96 : NodeStyle.maxTextWidth
         self.maxTextWidth = maxTextWidth
         var heights: [UUID: CGFloat] = [:]
         var sizes: [UUID: (box: CGSize, text: CGSize)] = [:]
@@ -315,12 +316,13 @@ struct MindLayout {
 
         // Shift everything into positive canvas coordinates.
         let bounds = columns.reduce(out.reduce(CGRect.null) { $0.union($1.frame) }) { $0.union($1.frame) }
-        let dx = Self.padding - bounds.minX, dy = Self.padding - bounds.minY
+        let before: CGFloat = width == nil ? Self.padding : 28, after: CGFloat = width == nil ? Self.padding : 72, above: CGFloat = width == nil ? Self.padding : 72
+        let dx = before - bounds.minX, dy = above - bounds.minY
         for i in out.indices { out[i].frame = out[i].frame.offsetBy(dx: dx, dy: dy) }
         for i in columns.indices { columns[i].frame = columns[i].frame.offsetBy(dx: dx, dy: dy) }
         for i in cards.indices { cards[i].frame = cards[i].frame.offsetBy(dx: dx, dy: dy) }
         nodes = out
-        size = CGSize(width: bounds.width + Self.padding * 2, height: bounds.height + Self.padding * 2)
+        size = CGSize(width: bounds.width + before + after, height: bounds.height + above * 2)
         index = Dictionary(uniqueKeysWithValues: out.enumerated().map { ($1.id, $0) })
 
         let ids = root.blockIDs

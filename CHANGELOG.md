@@ -25,11 +25,14 @@ Based on the original version 1.0.4.
   `## Inbox`; a main branch with that name shows in the panel instead of on the map.
 - **Top-down and outline views**, next to the two-sided and right views (⌘1 to ⌘4).
 - **Board view** (⌘5). Main branches are columns and their topics are cards you can drag.
+- **Outline beside the map** (⌥⌘O), next to any other view, with the same selection on both sides.
 - **Present** a map or branch full screen (⌥⌘P), with notes as speaker notes.
 - **Links to a topic** (⌃⌘C) that open the map there from any app, and `[[map#^id]]` links that do too.
 - **Focus** (⇧⌘F) fades everything outside the selected branch.
 - **Tasks** have a checkbox you can click, and branches show progress such as 2/5. ⌘L turns a
   topic into a task and ⌘Return completes it.
+- **Tasks in all maps** (⌃⌘T): a window with every task to do in the same vault or folder. Click one to
+  open its map there.
 - **Right-click menu** on topics: make a task, mark it done, rename, add a note or delete.
 - **Tags**: `#tag` in a topic is recognized, and the filter menu shows only matching topics.
 - **Saved filters** by tag, task and words. A filter can fade or hide everything else, select what it
@@ -53,6 +56,7 @@ Based on the original version 1.0.4.
 - **Lines between topics** (⌥⌘C), with optional words. Saved as Obsidian block links.
 - **Copy, cut, paste and duplicate** topics. A pasted list, AI chat answer, Mermaid mind map or
   flowchart becomes topics, and copied topics paste elsewhere as a Markdown list.
+- **Paste as List** (⇧⌘V) turns "milk, eggs, bread" into three topics.
 - **Select several topics** with ⌘-click, ⇧-click or ⇧ and the arrow keys, and change them together.
 - **Find and replace** (⌘F and ⌥⌘F) in topics and notes.
 - **Move a branch to its own map**, leaving a link behind.
@@ -86,6 +90,7 @@ Based on the original version 1.0.4.
 - The Mermaid viewer no longer shows an example inside an indented code block as a chart.
 - The brain dump panel's text box is no longer hidden when the tab bar is showing. The top bar
   also stays visible while the mouse is over the tabs.
+- Selecting a topic that's out of view, with the arrow keys or from search, scrolls to it.
 
 ### Upgrading from the original app
 

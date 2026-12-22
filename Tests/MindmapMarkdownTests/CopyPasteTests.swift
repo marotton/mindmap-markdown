@@ -56,6 +56,17 @@ import XCTest
         XCTAssertEqual(read("---\ntype: mindmap\n---\n# M\n\n- a"), "M(a)")
     }
 
+    func testPasteAsList() {
+        func list(_ s: String) -> [String] { OutlineText.list(from: s).map(\.title) }
+        XCTAssertEqual(list("item 1, item 2, item 3"), ["item 1", "item 2", "item 3"]); XCTAssertEqual(list("- item 1, item 2"), ["item 1", "item 2"], "a topic copied from a map")
+        XCTAssertEqual(list("milk, eggs, and bread"), ["milk", "eggs", "bread"]); XCTAssertEqual(list("salt and pepper, oil"), ["salt and pepper", "oil"])
+        XCTAssertEqual(list("Rockville, MD; Kyoto, Japan"), ["Rockville, MD", "Kyoto, Japan"]); XCTAssertEqual(list("a\tb, c\td"), ["a", "b, c", "d"])
+        XCTAssertEqual(list("a, b\n\n2. c,d,\r\n# e"), ["a", "b", "c", "d", "e"]); XCTAssertEqual(list("just one"), ["just one"]); XCTAssertEqual(list(" , \n"), [])
+        XCTAssertEqual(list("paint (red, blue), 1,000 nails, [[Map, two|x, y]], \"a, b\""), ["paint (red, blue)", "1,000 nails", "[[Map, two|x, y]]", "\"a, b\""])
+        XCTAssertEqual(list("5\" pipe, glue :(, tape"), ["5\" pipe", "glue :(", "tape"], "half a pair is an ordinary character")
+        XCTAssertEqual(list("- [ ] milk, eggs"), ["[ ] milk", "[ ] eggs"]); XCTAssertEqual(list("- [X] a, b"), ["[x] a", "[x] b"])
+    }
+
     func testNothingIsLost() {
         XCTAssertEqual(read("- run this\n\n  ```bash\n  ls -l\n  # not a heading\n  ```\n- next"), "run this{```\nls -l\n# not a heading\n```};next")
         XCTAssertEqual(read("```\nx\n```"), "Code{```\nx\n```}")
