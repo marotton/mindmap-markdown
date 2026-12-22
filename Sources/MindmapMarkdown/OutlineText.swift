@@ -100,9 +100,10 @@ enum OutlineText {
         return (0...top.count).flatMap { i in (charts[i] ?? []) + (i < top.count ? [top[i].node()] : []) }
     }
 
-    /// A title on one line, without the stars AI apps put around words.
+    /// A title on one line, without the double stars AI apps put around words. Underscores stay,
+    /// because they're more often part of a name such as `__init__.py`.
     private static func tidy(_ title: String) -> String {
-        title.replacingOccurrences(of: #"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, with: "$2", options: .regularExpression)
+        title.replacingOccurrences(of: #"\*\*(?=\S)(.+?)(?<=\S)\*\*"#, with: "$1", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
 }

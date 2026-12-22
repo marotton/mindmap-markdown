@@ -61,7 +61,8 @@ import XCTest
         XCTAssertEqual(read("```\nx\n```"), "Code{```\nx\n```}")
         XCTAssertEqual(read("## T\n| a | b |\n|---|---|\n| 1 | 2 |"), "T{| a | b |\n|---|---|\n| 1 | 2 |}")
         XCTAssertEqual(read("- a\n\n```\nnever closed"), "a{```\nnever closed\n```}")
-        XCTAssertEqual(read("2 * 3 * 4\n__init__.py and __main__.py"), "2 * 3 * 4;init.py and main.py".replacingOccurrences(of: "init.py and main.py", with: read("__init__.py and __main__.py")))
+        XCTAssertEqual(read("2 * 3 * 4\n__init__.py and __main__.py"), "2 * 3 * 4;__init__.py and __main__.py")
+        XCTAssertEqual(read("2**3 and x ** y"), "2**3 and x ** y")
         // Whatever is pasted can be saved and opened again.
         for text in ["- a\n\n  > quote\n  1. x", "## T\n<b>hi</b>\n| a |", "```\n- x\n```\n- y"] {
             let map = n("M", OutlineText.topics(from: text)), saved = MarkdownCodec.serialize(map)
