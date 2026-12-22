@@ -94,7 +94,7 @@ enum MarkdownCodec {
     private static let foldRegex = try! NSRegularExpression(pattern: #"\s*<!--\s*markmap:\s*fold\s*-->"#)
     private static let commentRegex = try! NSRegularExpression(pattern: #"^\s*<!--.*-->\s*$"#)
     private static let headingRegex = try! NSRegularExpression(pattern: #"^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$"#)
-    private static let listRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d+[.)])(?:\s+(.*))?$"#)
+    private static let listRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:\s+(.*))?$"#)
 
     /// Branches down to this heading level are written as headings; deeper ones as bullets.
     private static let deepestHeading = 3
