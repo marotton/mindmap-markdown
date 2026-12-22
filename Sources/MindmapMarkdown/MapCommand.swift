@@ -51,6 +51,10 @@ struct MapMenu: Commands {
     @FocusedValue(\.mapCommands) private var commands
 
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("View Mermaid Charts…") { MermaidViewer.chooseFile() }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+        }
         CommandMenu("Map") {
             Button("Commands…") { commands?.openPalette() }
                 .keyboardShortcut("k").disabled(commands == nil)

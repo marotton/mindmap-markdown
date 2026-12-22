@@ -23,7 +23,7 @@
 > - It keeps task boxes (`[ ]` and `[x]`) instead of removing them.
 >
 > It also adds a brain dump panel, top-down and outline views, focus, clickable tasks, tags, a
-> command palette, PDF and OPML export, a Settings window and three themes.
+> command palette, PDF and OPML export, a Mermaid chart viewer, a Settings window and three themes.
 >
 > See the [changelog](CHANGELOG.md) for everything that differs from the original.
 >
@@ -242,6 +242,7 @@ That's the whole rhythm: **Tab** to go deeper, **Return** for the next idea, and
 | Mark a task done | **⌘ Return** (or click its checkbox) |
 | Focus on the selected branch | **⇧⌘F** |
 | Two-sided, right, top-down, outline view | **⌘1** to **⌘4** |
+| View the Mermaid charts in a note | **⇧⌘M** |
 | Settings | **⌘,** |
 | Zoom in / out | **⌘ =** / **⌘ −** (or pinch on the trackpad) |
 | Fit the whole map in the window | **⌘ 9** |
@@ -268,6 +269,8 @@ That's the whole rhythm: **Tab** to go deeper, **Return** for the next idea, and
   file under `## Inbox`.
 - **Tasks and tags.** Tasks are saved as `- [ ]` and `- [x]`, and tags as `#tag`, so Obsidian and
   other Markdown apps understand them too.
+- **See Mermaid charts.** **File ▸ View Mermaid Charts…** draws every ` ```mermaid ` chart in a note.
+  Any note works, not only maps, because the file is only read. Pinch to zoom.
 - **Fold away detail.** Press **Space** on an idea to tuck its branches away. A small bubble shows
   how many ideas are hidden; press **Space** again (or click the bubble) to bring them back. Folding only changes the view,
   so a map always opens with every branch showing.
@@ -384,6 +387,8 @@ type: mindmap
 | `InboxPanel.swift` | the brain dump panel |
 | `Preferences.swift` | the Settings window |
 | `Exporter.swift` | PNG, PDF and OPML |
+| `MermaidCharts.swift`, `MermaidViewer.swift` | finds charts in a note and draws them, read-only |
+| `Mermaid/` | Mermaid 13.0.0 (`dist/mermaid.min.js` from npm, unmodified) and its license |
 | `MapCanvas.swift` | tapered Bézier branches in one `Canvas`, topic views, fold badges |
 | `FileNameSync.swift` | keeps the file name equal to the central topic (`NSDocument.move`) |
 | `ChromeAutoHider.swift` | fades the whole title bar out / in on hover |
@@ -400,3 +405,6 @@ full Xcode, so view state lives in an `ObservableObject` (`EditorUIState`) inste
 ## License
 
 Free and open source under the [MIT License](LICENSE) — you're welcome to use, share and change it.
+
+Includes [Mermaid](https://github.com/mermaid-js/mermaid), also under the
+[MIT License](Sources/MindmapMarkdown/Mermaid/LICENSE).
