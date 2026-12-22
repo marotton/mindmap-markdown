@@ -83,6 +83,18 @@ final class CaptureAndHistoryTests: XCTestCase {
         XCTAssertEqual(MarkdownCodec.parse(try text(map)).inbox.map(\.title), ["one", "two"])
     }
 
+    @MainActor func testAMapOpenedDuringACaptureGetsTheThoughtOnce() {
+        let doc = MindMapDocument(root: MindNode(title: "M", children: [MindNode(title: "A")]))
+        Capture.addIfMissing("late", to: doc, undo: nil)
+        Capture.addIfMissing("late", to: doc, undo: nil)
+        XCTAssertEqual(doc.root.inbox.map(\.title), ["late"])
+        // Filed under a branch in the meantime: still there, so not added again.
+        let id = doc.root.inbox[0].id, a = doc.root.children[0].id
+        doc.apply("File", undo: nil) { _ = $0.reparent(id, under: a) }
+        Capture.addIfMissing("late", to: doc, undo: nil)
+        XCTAssertEqual(doc.root.inbox.count, 0)
+    }
+
     // MARK: Printing
 
     @MainActor func testPrintoutIsLightTrimmedAndFitsThePage() throws {

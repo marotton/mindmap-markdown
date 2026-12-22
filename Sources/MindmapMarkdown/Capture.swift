@@ -56,6 +56,21 @@ enum Capture {
             return
         }
         try await Task.detached(priority: .userInitiated) { try add(thought, toFile: file) }.value
+        // The map may have been opened from the old file while this was being written. Look now,
+        // and once more after a window that was still opening has had time to appear.
+        Task {
+            for wait in [0, 1.5] {
+                try? await Task.sleep(for: .seconds(wait))
+                if let open = OpenMaps.find(file) { addIfMissing(thought, to: open.document, undo: open.undo) }
+            }
+        }
+    }
+
+    @MainActor static func addIfMissing(_ thought: String, to document: MindMapDocument, undo: UndoManager?) {
+        let title = oneLine(thought)
+        func has(_ n: MindNode) -> Bool { n.title == title || n.children.contains(where: has) }
+        guard !has(document.root) else { return }
+        document.apply("Add Thought", undo: undo) { $0.addToInbox(MindNode(title: title)) }
     }
 
     static func oneLine(_ s: String) -> String { s.split(whereSeparator: \.isNewline).joined(separator: " ") }
