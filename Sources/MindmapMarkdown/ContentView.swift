@@ -4,8 +4,9 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @ObservedObject var document: MindMapDocument
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.colorScheme) private var colorScheme
 
-    @AppStorage("theme") private var themeID = Theme.aurora.id
+    @AppStorage("theme") private var themeID = ThemeLibrary.defaultID
     @AppStorage("layoutStyle") private var styleRaw = LayoutStyle.balanced.rawValue
     @AppStorage("showHints") private var showHints = true
     @AppStorage("nameFileAfterRoot") private var nameFileAfterRoot = true
@@ -14,10 +15,10 @@ struct ContentView: View {
     @StateObject private var ui = EditorUIState()
     @FocusState private var canvasFocused: Bool
 
-    private var theme: Theme { Theme.named(themeID) }
+    private var theme: Theme { Theme(ThemeLibrary.named(themeID), dark: colorScheme == .dark) }
     private var style: LayoutStyle { LayoutStyle(rawValue: styleRaw) ?? .balanced }
     private var root: MindNode { document.root }
-    private func currentLayout() -> MindLayout { MindLayout(root: root, style: style) }
+    private func currentLayout() -> MindLayout { MindLayout(root: root, style: style, look: theme.look) }
 
     var body: some View {
         let layout = currentLayout()
@@ -141,10 +142,10 @@ struct ContentView: View {
     /// The rename box wraps at the same width the topic wraps at once committed, and grows
     /// downward line by line instead of running sideways off the canvas.
     private func editorGeometry(for node: LaidOutNode) -> (frame: CGRect, field: CGSize) {
-        let natural = TextMeasure.size(ui.editText, depth: node.depth, maxWidth: 4000).width
+        let natural = TextMeasure.size(ui.editText, font: theme.look.font(node.depth), maxWidth: 4000).width
         let wrapWidth = max(min(natural, NodeStyle.maxTextWidth), 90)
         let textHeight = TextMeasure.size(ui.editText.isEmpty ? "Ag" : ui.editText,
-                                          depth: node.depth, maxWidth: wrapWidth).height
+                                          font: theme.look.font(node.depth), maxWidth: wrapWidth).height
         let field = CGSize(width: wrapWidth + 8,          // + NSTextField's line-fragment padding
                            height: textHeight + 2)
         let width = max(field.width + 20, node.frame.width + 8)
@@ -156,7 +157,7 @@ struct ContentView: View {
 
     private func editor(for node: LaidOutNode) -> some View {
         let g = editorGeometry(for: node)
-        return EditorField(text: $ui.editText, font: NodeStyle.font(node.depth),
+        return EditorField(text: $ui.editText, font: theme.look.font(node.depth),
                            alignment: node.depth <= 1 ? .center : .left,
                            selectAll: ui.editSelectAll, onFinish: finishEditing)
             .frame(width: g.field.width, height: g.field.height)
@@ -394,7 +395,7 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 Picker("Theme", selection: $themeID) {
-                    ForEach(Theme.all) { t in Text(t.name).tag(t.id) }
+                    ForEach(ThemeLibrary.all) { t in Text(t.name).tag(t.id) }
                 }
                 .pickerStyle(.inline)
                 Picker("Layout", selection: $styleRaw) {

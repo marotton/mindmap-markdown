@@ -1,0 +1,61 @@
+{
+  "formatVersion": 1,
+  "id": "blossom",
+  "name": "Blossom",
+  "order": 14,
+  "type": {
+    "root": {
+      "family": "system",
+      "size": 22,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "system",
+      "size": 16,
+      "weight": "semibold"
+    },
+    "topic": {
+      "family": "system",
+      "size": 14,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 26,
+    "branch": 12,
+    "topic": 6
+  },
+  "lines": {
+    "shape": "curve",
+    "root": 8,
+    "branch": 3.5,
+    "topic": 2.2,
+    "deep": 1.6
+  },
+  "branchStyle": "gradient",
+  "topicStyle": "underline",
+  "light": {
+    "background": [
+      "#FFF7F9",
+      "#FBE9EF"
+    ],
+    "root": [
+      "#FF6F91",
+      "#FF9671"
+    ],
+    "rootText": "#FFFFFF",
+    "branches": [
+      "#D65DB1",
+      "#FF6F91",
+      "#FF9671",
+      "#845EC2",
+      "#00A3A3",
+      "#C34A36"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#4A2C3A",
+    "muted": "#7A5968",
+    "accent": "#FF6F91",
+    "line": "#EFD3DC"
+  }
+}

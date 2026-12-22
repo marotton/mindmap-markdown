@@ -1,0 +1,62 @@
+{
+  "formatVersion": 1,
+  "id": "midnight",
+  "name": "Midnight",
+  "order": 11,
+  "type": {
+    "root": {
+      "family": "system",
+      "size": 22,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "system",
+      "size": 16,
+      "weight": "semibold"
+    },
+    "topic": {
+      "family": "system",
+      "size": 14,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 26,
+    "branch": 12,
+    "topic": 6
+  },
+  "lines": {
+    "shape": "curve",
+    "root": 8,
+    "branch": 3.5,
+    "topic": 2.2,
+    "deep": 1.6
+  },
+  "branchStyle": "gradient",
+  "topicStyle": "underline",
+  "dark": {
+    "background": [
+      "#111827",
+      "#0B1020"
+    ],
+    "root": [
+      "#22D3EE",
+      "#6366F1"
+    ],
+    "rootText": "#FFFFFF",
+    "branches": [
+      "#F472B6",
+      "#FBBF24",
+      "#34D399",
+      "#60A5FA",
+      "#A78BFA",
+      "#FB7185",
+      "#2DD4BF"
+    ],
+    "branchText": "#0F172A",
+    "text": "#E5E7EB",
+    "muted": "#9CA3AF",
+    "accent": "#22D3EE",
+    "line": "#374151"
+  }
+}
