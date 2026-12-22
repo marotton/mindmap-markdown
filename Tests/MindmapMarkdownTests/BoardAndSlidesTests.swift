@@ -47,7 +47,8 @@ import XCTest
         XCTAssertEqual(slot(CGPoint(x: first.midX, y: first.minY + 2), "Icon"), "To do/Write the page #web"); XCTAssertEqual(slot(CGPoint(x: first.midX, y: second.minY + 2), "Icon"), "To do/Price")
         XCTAssertEqual(slot(CGPoint(x: first.midX, y: second.maxY + 50), "Icon"), "To do/end"); XCTAssertEqual(slot(CGPoint(x: done.midX, y: done.midY), "Icon"), "Done/end", "an empty column")
         XCTAssertEqual(slot(CGPoint(x: doing.midX, y: doing.minY), "outline"), "Doing/Icon", "part of a card can become one"); XCTAssertEqual(slot(CGPoint(x: done.maxX + 200, y: 0), "Icon"), "-")
-        XCTAssertEqual(slot(CGPoint(x: doing.minX + 5, y: 0), "Done"), "Launch/Doing"); XCTAssertEqual(slot(CGPoint(x: done.maxX, y: 0), "To do"), "Launch/end")
+        XCTAssertEqual(slot(CGPoint(x: doing.minX + 5, y: doing.minY), "Done"), "Launch/Doing"); XCTAssertEqual(slot(CGPoint(x: done.maxX, y: doing.minY), "To do"), "Launch/end")
+        XCTAssertEqual(slot(CGPoint(x: done.maxX + 200, y: doing.midY), "To do"), "-", "a column let go of outside the board stays"); XCTAssertEqual(slot(CGPoint(x: doing.midX, y: doing.maxY + 200), "Icon"), "-")
         // Arrow keys.
         XCTAssertEqual(l.neighbor(of: id("Price"), .right), id("Icon")); XCTAssertEqual(l.neighbor(of: id("Icon"), .right), id("Done")); XCTAssertEqual(l.neighbor(of: id("To do"), .right), id("Doing"))
         XCTAssertNil(l.neighbor(of: id("To do"), .left)); XCTAssertEqual(l.neighbor(of: id("To do"), .down), id("Write the page #web")); XCTAssertNil(l.neighbor(of: id("Price"), .down)); XCTAssertEqual(l.neighbor(of: id("To do"), .up), map.id)
@@ -73,6 +74,9 @@ import XCTest
         XCTAssertEqual(Slide.all(deep, from: deep.children[2].id).map { outline($0.map) }, ["C(c1)"]); XCTAssertEqual(Slide.all(n("One")).count, 1)
         XCTAssertEqual(Slide.all(n("M", [n("a"), n("b", note: "talk")])).map { outline($0.map) }, ["M(a,b)", "b"], "a topic with a note is worth a slide")
         let shown = Slide.all(map, from: id("Write the page #web"))[0]; XCTAssertEqual(shown.note, "Keep it short."); XCTAssertEqual(shown.picture.note, ""); XCTAssertNil(shown.picture.isDone); XCTAssertEqual(shown.picture.children[0].isDone, true)
+        let noted = n("M", [n("A", [n("a1", note: "one"), n("a2", [n("x", note: "two")])], note: "all"), n("B", [n("b1", [n("c", [n("d")], note: "own")], note: "mine")])])
+        let slides = Slide.all(noted)
+        XCTAssertEqual(slides.map(\.title), ["M", "A", "B", "b1"]); XCTAssertEqual(slides.map(\.note), ["", "all\n\na1: one\n\nx: two", "", "mine\n\nc: own"], "every note is on exactly one slide")
         let p = Presentation(s); var ended = false
         func press(_ k: KeyEquivalent) -> Bool { p.handle(k) { ended = true } }
         XCTAssertTrue(press(.leftArrow)); XCTAssertEqual(p.place, 0); XCTAssertTrue(press(.space)); XCTAssertTrue(press(.rightArrow)); XCTAssertEqual(p.place, 2)

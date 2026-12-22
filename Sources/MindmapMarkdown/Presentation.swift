@@ -4,10 +4,10 @@ import SwiftUI
 struct Slide: Equatable, Identifiable {
     let map: MindNode          // the topic as the center of its own small map
     let above: [String]
+    /// The topic's own note, then those of the topics on this slide that have no slide of their own.
+    let note: String
     var id: UUID { map.id }
     var title: String { map.shown }
-    var note: String { map.note }
-
     /// The map for people to look at: no signs of notes, and no checkbox on the title.
     var picture: MindNode {
         func clean(_ n: MindNode) -> MindNode { var out = n; out.note = ""; out.children = n.children.map(clean); return out }
@@ -31,8 +31,15 @@ struct Slide: Equatable, Identifiable {
         }
         var slides: [Slide] = []
         func add(_ n: MindNode, _ above: [String], isTop: Bool) {
-            slides.append(Slide(map: cut(n, isTop && !n.children.isEmpty && height(n) > 1 ? 1 : levels), above: above))
-            for child in n.children where (isTop && (!child.children.isEmpty || !child.note.isEmpty)) || height(child) >= levels {
+            func hasOwn(_ child: MindNode) -> Bool { (isTop && (!child.children.isEmpty || !child.note.isEmpty)) || height(child) >= levels }
+            var notes = n.note.isEmpty ? [] : [n.note]
+            func collect(_ t: MindNode) {
+                if !t.note.isEmpty { notes.append("\(t.shown): \(t.note)") }
+                t.children.forEach(collect)
+            }
+            n.children.filter { !hasOwn($0) }.forEach(collect)
+            slides.append(Slide(map: cut(n, isTop && !n.children.isEmpty && height(n) > 1 ? 1 : levels), above: above, note: notes.joined(separator: "\n\n")))
+            for child in n.children where hasOwn(child) {
                 add(child, above + [n.shown], isTop: false)
             }
         }

@@ -105,6 +105,8 @@ struct MindLayout {
     /// in front of. `nil` when that's outside the columns.
     func slot(at p: CGPoint, for topic: UUID, in map: MindNode) -> (parent: UUID, before: UUID?)? {
         guard let root = nodes.first?.id else { return nil }
+        let area = columns.reduce(CGRect.null) { $0.union($1.frame) }.insetBy(dx: -60, dy: -60)
+        guard area.contains(p) else { return nil }
         if map.parentID(of: topic) == root {
             // A column goes between columns.
             let others = columns.filter { $0.id != topic }

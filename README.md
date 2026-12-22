@@ -209,8 +209,8 @@ same map, so moving a card moves the topic everywhere.
 <img src="docs/images/view-board.webp" alt="A map shown as a board with three columns, To do, Doing and Done, and cards with checkboxes" width="760">
 
 **Present.** **⌥⌘P** shows the whole map, then each branch, full screen. Use the arrow keys, the space
-bar or a click to go on, and **Esc** to stop. A topic's note is for you: with a second display it's
-shown there, with the time and what comes next, and **N** shows it on the slide. **Map ▸ Present Selected
+bar or a click to go on, and **Esc** to stop. Notes are for you: with a second display they're
+shown there, with the time and what comes next, and **N** shows them on the slide. **Map ▸ Present Selected
 Branch** starts from one branch.
 
 **Links to a topic.** **⌃⌘C** copies a link that opens this map at that topic, from Reminders, a note
