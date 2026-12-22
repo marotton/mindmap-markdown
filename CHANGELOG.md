@@ -19,6 +19,19 @@ Based on the original version 1.0.4.
   default), **Hairline** and **Console**. Each follows the Mac's light or dark appearance.
 - Themes are JSON files in `Sources/MindmapMarkdown/Themes`, so new ones need no code. The
   original five themes are still there and look the same.
+- **Brain dump panel** (⌘B). Type thoughts in any order, then click one to file it under the
+  selected topic, or drag it onto the map. New maps start here. Unfiled thoughts are saved under
+  `## Inbox`; a main branch with that name shows in the panel instead of on the map.
+- **Top-down and outline views**, next to the two-sided and right views (⌘1 to ⌘4).
+- **Focus** (⇧⌘F) fades everything outside the selected branch.
+- **Tasks** have a checkbox you can click, and branches show progress such as 2/5. ⌘L turns a
+  topic into a task and ⌘Return completes it.
+- **Tags**: `#tag` in a topic is recognized, and the tag menu shows only matching topics.
+- **Command palette** (⌘K) runs any command and jumps to any topic. The same commands are in the
+  new Map menu.
+- **PDF and OPML export**, next to PNG. OPML includes the inbox.
+- **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
+  existing window options. The protections are on unless you turn them off.
 - Tests for opening and saving files. Run them with `swift test`.
 - This changelog.
 
@@ -26,7 +39,7 @@ Based on the original version 1.0.4.
 
 - The default theme is Signal instead of Aurora. A theme you already picked stays.
 - Task boxes (`[ ]` and `[x]`) are kept as written. The original removes them when it opens a
-  file. They show as text on the map and can't be clicked yet.
+  file.
 - A group of branches that includes a task is saved as a bullet list, never as headings, so
   other Markdown apps still see the tasks.
 
