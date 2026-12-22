@@ -39,7 +39,7 @@ import UniformTypeIdentifiers
                 return (found, found.map(MapLibrary.isMap) ?? false)
             }.value
             guard let found else { offerNew(link, near: file, library: folder); return }
-            if isMap || !Preferences.requireType { open(found); return }
+            if isMap || !Preferences.requireType { open(found, topic: link.anchor.isEmpty ? nil : map(in: found)?.place(anchor: link.anchor)); return }
             let inVault = FileManager.default.fileExists(atPath: folder.appendingPathComponent(".obsidian").path)
             let alert = NSAlert()
             alert.messageText = "“\(found.lastPathComponent)” isn’t a mind map."
@@ -52,6 +52,24 @@ import UniformTypeIdentifiers
             if inVault, let link = url.url, NSWorkspace.shared.open(link) { return }
             NSWorkspace.shared.activateFileViewerSelecting([found])
         }
+    }
+
+    /// A map as it is now, with changes in its window that aren't saved yet.
+    private static func map(in file: URL) -> MindNode? { OpenMaps.find(file)?.document.root ?? (try? MapStore.read(file).root) }
+
+    /// Opens what a topic link points to. Links can come from anywhere, so only maps open.
+    static func open(_ link: TopicLink) {
+        let wanted = URL(fileURLWithPath: link.file).standardizedFileURL
+        // A map that was moved can still be found among the ones used lately.
+        let file = FileManager.default.fileExists(atPath: wanted.path) ? wanted
+            : NSDocumentController.shared.recentDocumentURLs.first { $0.lastPathComponent == wanted.lastPathComponent && FileManager.default.fileExists(atPath: $0.path) }
+        guard let file, MapLibrary.isMap(file) else {
+            say("The map “\(wanted.deletingPathExtension().lastPathComponent)” can’t be found.", "It may have been moved, renamed or deleted since the link was made.")
+            return
+        }
+        let place = link.id == nil && link.title == nil ? nil : map(in: file)?.place(id: link.id, title: link.title)
+        open(file, topic: place)
+        NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
     private static func offerNew(_ link: MapLink, near file: URL, library: URL) {

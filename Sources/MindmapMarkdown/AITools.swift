@@ -49,6 +49,7 @@ import CryptoKit
         case "get_decisions": return try await decisions(input, client)
         case "withdraw_changes": return try withdraw(input, client)
         case "get_image": return try image(input)
+        case "get_link": return try link(input)
         case "edit_topic": return try await editTopic(input, client)
         case "move_topic": return try await moveTopic(input, client)
         case "connect_topics": return try await connectTopics(input, client)
@@ -319,9 +320,15 @@ import CryptoKit
         return waiting(front.file, out)
     }
 
+    /// Works without changing the map: a topic that has no ID yet is found by its words.
+    private func link(_ input: Input) throws -> JSON {
+        let file = try find(input), root = try load(file), path = try topic(input, "topic", in: root, required: false) ?? []
+        return ["map": name(file), "title": root[path: path].shown, "url": TopicLink(file: file, topic: path.isEmpty ? nil : root[path: path]).url.absoluteString]
+    }
+
     // MARK: Showing
 
-    static let viewNames: KeyValuePairs<String, LayoutStyle> = ["two-sided": .balanced, "right": .right, "top-down": .topDown, "outline": .outline]
+    static let viewNames: KeyValuePairs<String, LayoutStyle> = ["two-sided": .balanced, "right": .right, "top-down": .topDown, "outline": .outline, "board": .board]
 
     private func show(_ input: Input) async throws -> JSON {
         let file = try find(input), root = try load(file)
@@ -912,6 +919,9 @@ import CryptoKit
              description: "Returns a picture of a map or one branch. Use it to judge balance, length and lines. read_map is better for the words.",
              properties: ["map": map, "topic": text("Show only this topic id and what's under it."), "levels": whole("How many levels to show."),
                           "view": text("How to draw it.", viewNames.map(\.key))]),
+        Tool(name: "get_link", title: "Get a link", ability: .read,
+             description: "Returns a link that opens a map at a topic in the app. Put it in a reminder, a note or an answer, so the person can get back to it.",
+             properties: ["map": map, "topic": text("Topic id. Leave out for the map as a whole.")]),
         Tool(name: "get_decisions", title: "See what was decided", ability: .read,
              description: "Says which of your changes the person kept, discarded (and why) or hasn't decided on. Check it before building on them, and don't suggest a discarded change again.",
              properties: ["map": map, "wait_seconds": whole("Wait up to this long, at most 50, until everything is decided.", 0)]),

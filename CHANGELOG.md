@@ -24,6 +24,9 @@ Based on the original version 1.0.4.
   selected topic, or drag it onto the map. New maps start here. Unfiled thoughts are saved under
   `## Inbox`; a main branch with that name shows in the panel instead of on the map.
 - **Top-down and outline views**, next to the two-sided and right views (⌘1 to ⌘4).
+- **Board view** (⌘5). Main branches are columns and their topics are cards you can drag.
+- **Present** a map or branch full screen (⌥⌘P), with notes as speaker notes.
+- **Links to a topic** (⌃⌘C) that open the map there from any app, and `[[map#^id]]` links that do too.
 - **Focus** (⇧⌘F) fades everything outside the selected branch.
 - **Tasks** have a checkbox you can click, and branches show progress such as 2/5. ⌘L turns a
   topic into a task and ⌘Return completes it.

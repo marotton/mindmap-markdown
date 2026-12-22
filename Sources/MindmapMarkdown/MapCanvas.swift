@@ -23,6 +23,8 @@ struct MapCanvas: View {
     var alsoSelected: Set<UUID> = []
     var editing: UUID? = nil
     var dropTarget: UUID? = nil
+    /// On the board, the line that shows where a card would land.
+    var slot: CGRect? = nil
     var drag: DragState? = nil
     var actions: MapActions? = nil
     /// Topics to show at full strength while focusing or filtering. `nil` = all of them.
@@ -149,7 +151,21 @@ struct MapCanvas: View {
         }
     }
 
+    private func drawBoard(_ ctx: GraphicsContext) {
+        for column in layout.columns {
+            ctx.fill(Path(roundedRect: column.frame, cornerRadius: 12), with: .color(theme.line.opacity((theme.isDark ? 0.5 : 0.35) * opacity(column.id))))
+        }
+        for card in layout.cards {
+            let shape = Path(roundedRect: card.frame, cornerRadius: 8), o = opacity(card.id)
+            ctx.fill(shape, with: .color(theme.background[0].opacity(o)))
+            ctx.stroke(shape, with: .color(theme.line.opacity(o)), lineWidth: 1)
+        }
+        // Where a dragged card would go.
+        if let slot { ctx.fill(Path(roundedRect: slot, cornerRadius: 2), with: .color(theme.accent)) }
+    }
+
     private func drawEdges(_ ctx: GraphicsContext) {
+        if layout.style == .board { drawBoard(ctx); return }
         if layout.style.isColumns { drawListEdges(ctx); return }
         for node in layout.nodes {
             guard let parent = layout[node.parent] else { continue }
@@ -291,7 +307,8 @@ struct NodeView: View {
             }
         }
             .opacity(hideText ? 0 : mark == .removed ? 0.5 : 1)
-            .frame(width: node.frame.width, height: node.frame.height)
+            .padding(.leading, node.fills ? theme.look.padding(node.depth).width : 0)
+            .frame(width: node.frame.width, height: node.frame.height, alignment: node.fills ? .leading : .center)
             .background {
                 switch node.depth {
                 case 0:

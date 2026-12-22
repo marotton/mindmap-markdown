@@ -73,6 +73,8 @@ struct LaidOutNode: Identifiable {
     let childCount: Int
     let hiddenCount: Int       // descendants hidden by folding
     let underlined: Bool
+    /// On the board, topics are as wide as their card, with the words at the left.
+    var fills = false
 
     /// Point where edges attach: vertical centre for pills, the underline for plain topics.
     var anchorY: CGFloat { underlined ? frame.maxY : frame.midY }
@@ -86,6 +88,9 @@ struct MindLayout {
     /// Lines between topics. Inside a folded branch, they lead to the topic that hides it.
     private(set) var lines: [Line] = []
     struct Line: Equatable { let from, to: UUID; let label: String }
+    /// On the board: the main branches, and the topics right under them with all that's theirs.
+    struct Area: Equatable { let id: UUID; var frame: CGRect }
+    private(set) var columns: [Area] = [], cards: [Area] = []
     let style: LayoutStyle
     let maxTextWidth: CGFloat
     private var index: [UUID: Int] = [:]
@@ -94,6 +99,22 @@ struct MindLayout {
 
     static let padding: CGFloat = 140
     static let indent: CGFloat = 28
+    static let columnWidth: CGFloat = 264
+
+    /// Where something dropped on the board goes: which topic it goes under, and what it goes
+    /// in front of. `nil` when that's outside the columns.
+    func slot(at p: CGPoint, for topic: UUID, in map: MindNode) -> (parent: UUID, before: UUID?)? {
+        guard let root = nodes.first?.id else { return nil }
+        if map.parentID(of: topic) == root {
+            // A column goes between columns.
+            let others = columns.filter { $0.id != topic }
+            guard !others.isEmpty else { return nil }
+            return (root, others.first { p.x < $0.frame.midX }?.id)
+        }
+        guard let column = columns.min(by: { abs($0.frame.midX - p.x) < abs($1.frame.midX - p.x) }), abs(column.frame.midX - p.x) < Self.columnWidth / 2 + 12 else { return nil }
+        let mine = Set(map.find(column.id)?.children.map(\.id) ?? [])
+        return (column.id, cards.first { mine.contains($0.id) && $0.id != topic && p.y < $0.frame.midY }?.id)
+    }
 
     enum Direction { case up, down, left, right }
 
@@ -101,8 +122,17 @@ struct MindLayout {
     func neighbor(of id: UUID, _ direction: Direction) -> UUID? {
         guard let i = index[id] else { return nil }
         let cur = nodes[i]
+        if style == .board, cur.depth > 0, direction == .left || direction == .right {
+            // To the topic at about the same height in the next column.
+            guard let c = columns.firstIndex(where: { $0.frame.minX <= cur.frame.midX && cur.frame.midX <= $0.frame.maxX }) else { return nil }
+            let next = direction == .left ? c - 1 : c + 1
+            guard columns.indices.contains(next) else { return nil }
+            let box = columns[next].frame, isHeader = cur.depth == 1
+            return nodes.filter { $0.depth > 0 && box.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) && ($0.depth == 1) == isHeader }
+                .min { abs($0.frame.midY - cur.frame.midY) < abs($1.frame.midY - cur.frame.midY) }?.id ?? columns[next].id
+        }
         switch direction {
-        case .down where style == .topDown && cur.depth > 0, .up where style == .topDown && cur.depth > 0:
+        case .down where style != .outline && cur.depth > 0, .up where style != .outline && cur.depth > 0:
             let j = direction == .down ? i + 1 : i - 1
             guard nodes.indices.contains(j) else { return nil }
             if direction == .up && cur.depth == 1 { return cur.parent }
@@ -127,7 +157,7 @@ struct MindLayout {
         var tasks: [UUID: (done: Int, total: Int)] = [:]
         func count(_ n: MindNode) { tasks[n.id] = n.progress; n.children.forEach(count) }
         if let whole { count(whole) }
-        let maxTextWidth = style == .outline ? 520 : NodeStyle.maxTextWidth
+        let maxTextWidth = style == .outline ? 520 : style == .board ? Self.columnWidth - 96 : NodeStyle.maxTextWidth
         self.maxTextWidth = maxTextWidth
         var heights: [UUID: CGFloat] = [:]
         var sizes: [UUID: (box: CGSize, text: CGSize)] = [:]
@@ -230,6 +260,37 @@ struct MindLayout {
                 y = list(k, depth: 1, x: -rm.box.width / 2 + Self.indent, y: y,
                          branch: branchIndex[k.id] ?? 0, parent: root.id).y + 16
             }
+        } else if style == .board {
+            let inner: CGFloat = 10, top = rm.box.height / 2 + 30
+            var x: CGFloat = 0
+            for k in kids {
+                let head = measure(k, 1).box, branch = branchIndex[k.id] ?? 0
+                add(k, depth: 1, side: 1, x: x + inner, y: top + inner, branch: branch, parent: root.id)
+                out[out.count - 1].frame.size.width = Self.columnWidth - inner * 2
+                var y = top + inner + head.height + 12
+                for card in visibleChildren(k) {
+                    let start = y
+                    y += 6
+                    func row(_ n: MindNode, _ depth: Int, _ parent: UUID) {
+                        let shift = CGFloat(min(depth - 2, 5)) * 14
+                        add(n, depth: depth, side: 1, x: x + inner + 6 + shift, y: y, branch: branch, parent: parent)
+                        out[out.count - 1].frame.size.width = Self.columnWidth - inner * 2 - 12 - shift
+                        out[out.count - 1].fills = true
+                        y += measure(n, depth).box.height + 2
+                        visibleChildren(n).forEach { row($0, depth + 1, n.id) }
+                    }
+                    row(card, 2, k.id)
+                    y += 4
+                    cards.append(Area(id: card.id, frame: CGRect(x: x + inner, y: start, width: Self.columnWidth - inner * 2, height: y - start)))
+                    y += 9
+                }
+                columns.append(Area(id: k.id, frame: CGRect(x: x, y: top, width: Self.columnWidth, height: max(y - top + 4, 130))))
+                x += Self.columnWidth + 16
+            }
+            // Columns are all as tall as the tallest, so there's always room to drop something.
+            let tallest = columns.map(\.frame.height).max() ?? 0
+            for i in columns.indices { columns[i].frame.size.height = tallest }
+            if !kids.isEmpty { out[0].frame.origin.x = (x - 16 - rm.box.width) / 2 }
         } else if style == .topDown {
             var x: CGFloat = 0
             for k in kids {
@@ -246,9 +307,11 @@ struct MindLayout {
         }
 
         // Shift everything into positive canvas coordinates.
-        let bounds = out.reduce(CGRect.null) { $0.union($1.frame) }
+        let bounds = columns.reduce(out.reduce(CGRect.null) { $0.union($1.frame) }) { $0.union($1.frame) }
         let dx = Self.padding - bounds.minX, dy = Self.padding - bounds.minY
         for i in out.indices { out[i].frame = out[i].frame.offsetBy(dx: dx, dy: dy) }
+        for i in columns.indices { columns[i].frame = columns[i].frame.offsetBy(dx: dx, dy: dy) }
+        for i in cards.indices { cards[i].frame = cards[i].frame.offsetBy(dx: dx, dy: dy) }
         nodes = out
         size = CGSize(width: bounds.width + Self.padding * 2, height: bounds.height + Self.padding * 2)
         index = Dictionary(uniqueKeysWithValues: out.enumerated().map { ($1.id, $0) })

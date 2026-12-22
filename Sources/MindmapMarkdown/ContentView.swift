@@ -82,6 +82,8 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: Binding(get: { ui.filterDraft != nil }, set: { if !$0 { ui.filterDraft = nil } })) { filterEditor }
+        .overlay { if let show = ui.presentation { PresentationView(show: show, theme: theme, tints: tints, end: endPresentation).ignoresSafeArea() } }
+        .toolbar(ui.presentation == nil ? .automatic : .hidden, for: .windowToolbar)
         .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
         .focusedSceneValue(\.mapCommands, MapCommands(list: commands, print: printMap, openPalette: openPalette))
         .toolbar { toolbar }
@@ -135,7 +137,7 @@ struct ContentView: View {
                 AIChangeLog.shared.record(file, client: client, count: count)
             }
         }
-        .onDisappear { commitNote(); ui.commitNote = nil }
+        .onDisappear { commitNote(); ui.commitNote = nil; endPresentation() }
         .background(WindowReader { window in
             ui.window = window
             if let window {
@@ -248,7 +250,7 @@ struct ContentView: View {
     private func mapStack(_ layout: MindLayout) -> some View {
         ZStack(alignment: .topLeading) {
             MapCanvas(layout: layout, theme: theme, selection: ui.selection, alsoSelected: ui.extra, editing: ui.editing,
-                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright, tints: tints,
+                      dropTarget: ui.dropTarget, slot: ui.slot.flatMap { slotLine($0, layout) }, drag: ui.drag, actions: actions(layout), bright: bright, tints: tints,
                       marks: document.review.marks.merging(ui.marked.map { ($0, .changed) }) { a, _ in a })
             if let id = ui.editing, let node = layout[id] {
                 editor(for: node)
@@ -339,9 +341,20 @@ struct ContentView: View {
             openLink: follow,
             dragChanged: { id, offset, location in
                 ui.drag = DragState(id: id, offset: offset)
+                if layout.style == .board {
+                    ui.slot = boardSlot(at: location, dragging: id, layout)
+                    return
+                }
                 ui.dropTarget = dropCandidate(at: location, dragging: id, layout: layout)
             },
             dragEnded: { id, location in
+                if layout.style == .board {
+                    if let slot = boardSlot(at: location, dragging: id, layout) { drop(id, in: slot) }
+                    ui.drag = nil
+                    ui.slot = nil
+                    ui.selection = id
+                    return
+                }
                 if let target = dropCandidate(at: location, dragging: id, layout: layout) {
                     let ids = picked.contains(id) ? picked : [id]
                     document.adopt(ids + [target], undo: undoManager)
@@ -353,6 +366,48 @@ struct ContentView: View {
                 ui.dropTarget = nil
                 ui.selection = id
             })
+    }
+
+    // MARK: The board
+
+    struct Slot: Equatable { let parent: UUID; let before: UUID? }
+
+    private func boardSlot(at p: CGPoint, dragging id: UUID, _ layout: MindLayout) -> Slot? {
+        guard let (parent, before) = layout.slot(at: p, for: id, in: shown) else { return nil }
+        let ids = picked.contains(id) ? picked : [id]
+        return ids.allSatisfy { shown.find($0)?.find(parent) == nil } ? Slot(parent: parent, before: before) : nil
+    }
+
+    private func slotLine(_ slot: Slot, _ layout: MindLayout) -> CGRect? {
+        if slot.parent == shown.id {
+            if let next = layout.columns.first(where: { $0.id == slot.before })?.frame { return CGRect(x: next.minX - 10, y: next.minY, width: 4, height: next.height) }
+            return layout.columns.last.map { CGRect(x: $0.frame.maxX + 6, y: $0.frame.minY, width: 4, height: $0.frame.height) }
+        }
+        guard let column = layout.columns.first(where: { $0.id == slot.parent })?.frame else { return nil }
+        let mine = Set(shown.find(slot.parent)?.children.map(\.id) ?? []), cards = layout.cards.filter { mine.contains($0.id) }
+        let y = cards.first { $0.id == slot.before }.map { $0.frame.minY - 6.5 } ?? cards.last.map { $0.frame.maxY + 2.5 } ?? (layout[slot.parent]?.frame.maxY ?? column.minY) + 6
+        return CGRect(x: column.minX + 10, y: y, width: column.width - 20, height: 4)
+    }
+
+    private func drop(_ id: UUID, in slot: Slot) {
+        let ids = picked.contains(id) ? picked : [id]
+        document.adopt(ids + [slot.parent, slot.before], undo: undoManager)
+        document.apply(ids.count == 1 ? "Move Topic" : "Move Topics", undo: undoManager) { map in
+            // Something that moves can't be what the rest goes in front of.
+            let siblings = map.find(slot.parent)?.children.map(\.id) ?? []
+            let at = slot.before.flatMap { siblings.firstIndex(of: $0) }
+            let before = at.flatMap { siblings[$0...].first { !ids.contains($0) } }
+            for id in ids { _ = MapEdit.move(id, parent: slot.parent, before: before).apply(to: &map) }
+        }
+    }
+
+    /// ⌘ with an arrow takes the selected cards to the next column.
+    private func moveAcross(_ step: Int) {
+        let columns = shown.arranged.children.map(\.id), ids = picked
+        guard let first = ids.first, let path = shown.arranged.indexPath(of: first), let column = path.first else { return }
+        if path.count == 1 { moveSelected(step); return }
+        guard columns.indices.contains(column + step) else { NSSound.beep(); return }
+        drop(first, in: Slot(parent: columns[column + step], before: nil))
     }
 
     private func dropCandidate(at p: CGPoint, dragging id: UUID, layout: MindLayout) -> UUID? {
@@ -633,6 +688,43 @@ struct ContentView: View {
         ui.find?.place = 0
         ui.find?.isShown = false
         ui.find?.result = "Replaced \(count)" + (count < matches.count ? ", left \(matches.count - count) in links or as the only word" : "")
+    }
+
+    // MARK: Presenting
+
+    private func present(from start: UUID?) {
+        commitNote()
+        let show = Presentation(Slide.all(root, from: start))
+        ui.presentation = show
+        ui.stage.open(show, in: ui.window)
+    }
+
+    private func endPresentation() {
+        guard let show = ui.presentation else { return }
+        ui.presentation = nil
+        ui.stage.close(ui.window)
+        // Go on where the talk ended.
+        if root.arranged.find(show.slide.id) != nil { reveal(show.slide.id) }
+        canvasFocused = true
+    }
+
+    // MARK: Links to a topic
+
+    /// The first link to a topic gives it an ID in the file, so the link still works after the
+    /// topic is renamed or moved.
+    private func copyLink(forObsidian: Bool) {
+        guard let id = ui.selection, let file = fileURL else { return }
+        commitNote()
+        own(id)
+        if id != root.id { document.apply("Add Link ID", undo: undoManager) { $0.addLinkID(id) } }
+        guard let node = root.find(id) else { return }
+        let map = file.deletingPathExtension().lastPathComponent
+        if forObsidian {
+            let words = String(node.shown.map { "[]|".contains($0) ? " " : $0 })
+            TopicClipboard.write(text: node.blockID.map { id == root.id ? "[[\(map)]]" : "[[\(map)#^\($0)|\(words)]]" } ?? "[[\(map)]]")
+        } else {
+            TopicClipboard.write(text: TopicLink(file: file, topic: id == root.id ? nil : node).url.absoluteString)
+        }
     }
 
     // MARK: Filters
@@ -1005,6 +1097,10 @@ struct ContentView: View {
         list += [
             // Copy, Cut and Paste are in the Edit menu, where every app has them.
             MapCommand(title: many ? "Duplicate Topics" : "Duplicate Topic", group: .clipboard, key: key("d"), enabled: topic != nil || many, run: duplicate),
+            MapCommand(title: "Copy Link to Topic", group: .clipboard, key: key("c", [.command, .control]), enabled: node?.label.isEmpty == false && fileURL != nil) { copyLink(forObsidian: false) },
+            MapCommand(title: "Copy Obsidian Link to Topic", group: .clipboard, enabled: node?.label.isEmpty == false && fileURL != nil) { copyLink(forObsidian: true) },
+            MapCommand(title: "Present Map", group: .present, key: key("p", [.command, .option])) { present(from: nil) },
+            MapCommand(title: "Present Selected Branch", group: .present, enabled: topic?.children.isEmpty == false && root.arranged.find(topic!.id) != nil) { present(from: ui.selection) },
             MapCommand(title: "Copy Map as Markdown", group: .clipboard) {
                 commitNote()
                 TopicClipboard.write(text: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
@@ -1122,7 +1218,7 @@ struct ContentView: View {
     // MARK: Keyboard
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        guard ui.editing == nil, !ui.showPalette else { return .ignored }
+        guard ui.editing == nil, !ui.showPalette, ui.presentation == nil else { return .ignored }
         let mods = press.modifiers
         let cmd = mods.contains(.command)
 
@@ -1145,8 +1241,8 @@ struct ContentView: View {
         case .downArrow where mods.contains(.shift) && !cmd: extend { navigateVertical(1) }; return .handled
         case .upArrow: cmd ? moveSelected(-1) : navigateVertical(-1); return .handled
         case .downArrow: cmd ? moveSelected(1) : navigateVertical(1); return .handled
-        case .leftArrow: navigateHorizontal(-1); return .handled
-        case .rightArrow: navigateHorizontal(1); return .handled
+        case .leftArrow: cmd && style == .board ? moveAcross(-1) : navigateHorizontal(-1); return .handled
+        case .rightArrow: cmd && style == .board ? moveAcross(1) : navigateHorizontal(1); return .handled
         default: break
         }
 
@@ -1436,6 +1532,10 @@ final class EditorUIState: ObservableObject {
     /// The topic a new line starts from, while the person picks the other end.
     @Published var connectFrom: UUID?
     @Published var focusMode = false
+    @Published var presentation: Presentation?
+    let stage = Stage()
+    /// Where a dragged card would land on the board.
+    @Published var slot: ContentView.Slot?
     @Published var filter: TopicFilter?
     /// Leaves topics the filter doesn't find off the map, instead of fading them.
     @Published var hidesOthers = false

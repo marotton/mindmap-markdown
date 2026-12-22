@@ -99,7 +99,7 @@ extension MindNode {
             node.title = parts.title
         }
         func isUsed(_ n: MindNode) -> Bool { n.connections.contains { $0.target == target } || n.children.contains(where: isUsed) }
-        if !isUsed(self), let id = blockIDs[target] { update(id) { $0.dropBlockID() } }
+        if !target.hasPrefix(TopicLink.prefix), !isUsed(self), let id = blockIDs[target] { update(id) { $0.dropBlockID() } }
     }
 
     private mutating func dropBlockID() {

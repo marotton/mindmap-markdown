@@ -23,7 +23,9 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Maps are plain Markdown.** Open them in Obsidian, a text editor or anywhere else.
 - **Dump first, arrange later.** Type thoughts in any order, then file each one with a click.
 - **Capture from anywhere.** A shortcut adds a thought to your map without leaving the app you're in.
-- **Four views.** Two-sided, right, top-down and outline.
+- **Five views.** Two-sided, right, top-down, outline and a Kanban board.
+- **Present.** Go through a map full screen, with your notes to yourself.
+- **Links to a topic** that work from any app.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
 - **Lines between topics.** Connect ideas on different branches, with words on the line if you like.
@@ -96,6 +98,7 @@ same name, so installing one replaces the other.
 | Merge a topic with the next one | **⌘J** |
 | Copy, cut or paste topics | **⌘C**, **⌘X** or **⌘V** |
 | Duplicate a topic | **⌘D** |
+| Copy a link to a topic | **⌃⌘C** |
 | Select several topics | **⇧↑** or **⇧↓**, or **⌘A** for all |
 | Find | **⌘F**, then **⌘G** and **⇧⌘G** |
 | Find and replace | **⌥⌘F** |
@@ -128,6 +131,9 @@ same name, so installing one replaces the other.
 | Right view | **⌘2** |
 | Top-down view | **⌘3** |
 | Outline view | **⌘4** |
+| Board view | **⌘5** |
+| Move a card to the next column | **⌘←** or **⌘→** |
+| Present the map | **⌥⌘P** |
 | Zoom in or out | **⌘=** or **⌘-** |
 | Actual size | **⌘0** |
 | Zoom to fit | **⌘9** |
@@ -195,6 +201,22 @@ doesn't come to the front. Change the shortcut or the map in Settings.
 **Views.** Every view shows the same map, so you can switch at any time. This is top-down:
 
 <img src="docs/images/view-top-down.webp" alt="The same map in the top-down view, with each branch as a column of topics" width="760">
+
+**Board.** Main branches are columns, the topics under them are cards, and what's under those is
+listed on the card. Drag a card to another column or place, or drag a column by its heading. It's the
+same map, so moving a card moves the topic everywhere.
+
+<img src="docs/images/view-board.webp" alt="A map shown as a board with three columns, To do, Doing and Done, and cards with checkboxes" width="760">
+
+**Present.** **⌥⌘P** shows the whole map, then each branch, full screen. Use the arrow keys, the space
+bar or a click to go on, and **Esc** to stop. A topic's note is for you: with a second display it's
+shown there, with the time and what comes next, and **N** shows it on the slide. **Map ▸ Present Selected
+Branch** starts from one branch.
+
+**Links to a topic.** **⌃⌘C** copies a link that opens this map at that topic, from Reminders, a note
+or an email. **Copy Obsidian Link to Topic** makes one for your notes, such as `[[Trip#^link-ab12cd|Museum]]`.
+The first link adds a short ID to the topic in the file, so the link keeps working when you rename or
+move the topic. If you move the file itself, the link finds it only while it's in **File ▸ Open Recent**.
 
 **Tasks.** A branch with tasks under it shows how many are done, such as 2/4.
 
@@ -269,7 +291,7 @@ Codex, LM Studio, Cursor and others.
 
 | Checkbox | Tools it allows | At first |
 |---|---|---|
-| Read and search maps | `list_maps`, `read_map`, `search_maps`, `get_view`, `get_image`, `get_decisions` | On |
+| Read and search maps | `list_maps`, `read_map`, `search_maps`, `get_view`, `get_image`, `get_link`, `get_decisions` | On |
 | Open maps and change the view | `open_map` | On |
 | Create maps | `create_map` | On |
 | Add topics | `add_topics`, `capture` | On |
@@ -431,6 +453,8 @@ swift test               # run the tests (needs Xcode)
 | `AIPrompts.swift`, `AISetup.swift`, `Skill/` | Ready-made requests, connecting AI apps, and the skill |
 | `MCPSession.swift`, `AIServer.swift` | The MCP protocol, the private socket, the permission box and the settings |
 | `Sources/mindmap-mcp/` | The small program AI apps start. It passes messages to the app |
+| `Presentation.swift` | Presenting a map, and the speaker notes |
+| `TopicLink.swift` | Links that open a map at a topic |
 | `VersionHistory.swift` | Browsing and restoring earlier versions |
 | `MermaidCharts.swift`, `MermaidViewer.swift` | Finds charts in a note and draws them |
 | `Mermaid/` | Mermaid 13.0.0, unmodified from npm, with its license |
