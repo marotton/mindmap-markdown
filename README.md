@@ -28,6 +28,7 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
 - **Lines between topics.** Connect ideas on different branches, with words on the line if you like.
 - **Links.** `[[Another map]]` on a topic opens that map with a click.
+- **Saved filters.** Find topics by tag, task or words, and color them on every map.
 - **Focus.** Fade everything except the branch you're working on.
 - **Paste anything.** A list, an AI chat's answer or a Mermaid chart becomes topics.
 - **Find and replace** in topics and notes.
@@ -229,7 +230,11 @@ Obsidian the link works when it points to a bullet, but not to a heading.
 **Search.** **⌘K** also looks at topics and notes in your other maps, in the same vault or folder.
 Files that iCloud hasn't downloaded are left out.
 
-**Tags.** Type `#tag` in any topic, then choose it from the tag button to fade everything else.
+**Tags and filters.** Type `#tag` in any topic, then choose it from the filter button. **New Filter…**
+there combines tags, tasks and words, such as tasks to do tagged `#buy`. One saved filter does three
+things: it fades or hides everything else, selects what it finds so you can change it all together,
+and gives matching topics a color on every map. A key in the corner shows what the colors mean. Filters
+are kept in the app, so your files don't change.
 
 **Folding.** Folding changes only the view, so a map always opens with everything showing.
 
@@ -296,6 +301,7 @@ pick a map.
 - **Private topics stay private.** Tag a topic `#private` and AI apps can't see it or anything under
   it. To hide a whole map, tag its center or add `ai: false` to the lines at the top of the file.
 - **Your own instructions.** Type them in Settings and every AI app gets them when it connects.
+- **Filters work for AI apps too.** Ask for what's in one of your saved filters by its name.
 - **You can see it later.** Version History says which AI app changed a version.
 - **You can undo it.** Anything you keep is one undo step.
 - **Nothing is overwritten by accident.** A change is refused if the map is different from what the
@@ -420,7 +426,7 @@ swift test               # run the tests (needs Xcode)
 | `Capture.swift` | Adding a thought from any app |
 | `MapStore.swift`, `OpenMaps.swift` | Safe changes to closed and open maps from outside the editor |
 | `AIAccess.swift`, `AITools.swift` | What AI apps may do, and the tools they get |
-| `TopicFilter.swift` | Finds topics by words, tags and tasks |
+| `TopicFilter.swift`, `SavedFilter.swift` | Finds topics by words, tags and tasks, and the saved filters |
 | `ReviewLog.swift` | What you decided about AI changes, for AI apps and Version History |
 | `AIPrompts.swift`, `AISetup.swift`, `Skill/` | Ready-made requests, connecting AI apps, and the skill |
 | `MCPSession.swift`, `AIServer.swift` | The MCP protocol, the private socket, the permission box and the settings |

@@ -84,19 +84,6 @@ extension MindNode {
         return ids
     }
 
-    /// Topics with the tag, and everything above them.
-    func topics(tagged tag: String) -> Set<UUID> {
-        var ids: Set<UUID> = []
-        @discardableResult func visit(_ n: MindNode) -> Bool {
-            let below = n.children.map(visit).contains(true)
-            guard below || n.tags.contains(tag) else { return false }
-            ids.insert(n.id)
-            return true
-        }
-        visit(self)
-        return ids
-    }
-
     // MARK: Inbox
 
     /// Thoughts that haven't been arranged live in a main branch called "Inbox". An empty

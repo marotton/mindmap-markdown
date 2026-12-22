@@ -20,6 +20,9 @@ struct TopicFilter: Codable, Equatable, Hashable {
     var needsEveryTag = false
     var tasks = Tasks.any
 
+    /// The tag, when that's all it looks for.
+    var onlyTag: String? { tags.count == 1 && self == TopicFilter(tags: tags) ? tags[0] : nil }
+
     var isEmpty: Bool { words.allSatisfy(\.isWhitespace) && tags.isEmpty && tasks == .any }
 
     /// A tag also stands for the ones inside it, as in Obsidian: "work" finds "#work/home".

@@ -51,6 +51,8 @@ import AppKit
             map.ui.revealRequest = node?.id
         }
         if let focus = display.focus { map.ui.focusMode = focus }
+        if display.showsAll { map.ui.filter = nil }
+        if let filter = display.filter { map.ui.filter = filter.filter }
         map.window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }

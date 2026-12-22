@@ -9,7 +9,7 @@ import CryptoKit
     /// What the person is asked before a change, when Settings says to ask.
     struct Question { let client: String; let summary: String; let details: [String] }
 
-    struct Display { var style: LayoutStyle?; var focus: Bool?; var levels: Int?; var topic: [Int]? }
+    struct Display { var style: LayoutStyle?; var focus: Bool?; var levels: Int?; var topic: [Int]?; var filter: SavedFilter?; var showsAll = false }
 
     /// Replaced in tests, so nothing opens a window there.
     var access: () -> AIAccess = { .current() }
@@ -19,6 +19,8 @@ import CryptoKit
     var document: (URL) -> (map: MindMapDocument, undo: UndoManager?)? = { OpenMaps.find($0).map { ($0.document, $0.undo) } }
     /// Notes for Version History which AI app changed a map.
     var record: (URL, String, Int) -> Void = { AIChangeLog.shared.record($0, client: $1, count: $2) }
+
+    var savedFilters: () -> [SavedFilter] = { FilterStore.shared.filters }
 
     /// What became of suggestions, also for maps that were closed since.
     private var logs: [URL: ReviewLog] = [:]
@@ -231,11 +233,13 @@ import CryptoKit
     }
 
     private func searchMaps(_ input: Input) throws -> JSON {
+        // A saved filter comes on top of whatever else is asked for.
+        let saved = try savedFilter(input)
         var filter = TopicFilter(words: try input.text("query", required: false) ?? "")
         filter.tags = (try input.strings("tags", max: 20) ?? []).map { String($0.drop { $0 == "#" }).lowercased() }.filter { !$0.isEmpty }
         filter.needsEveryTag = try input.flag("every_tag") ?? false
         filter.tasks = try input.choice("task", ["open", "done", "all"]).flatMap(TopicFilter.Tasks.init) ?? .any
-        guard !filter.isEmpty else { throw Problem(message: "Give words to look for in “query”, or “tags”, or “task”.") }
+        guard !filter.isEmpty || saved != nil else { throw Problem(message: "Give words to look for in “query”, or “tags”, “task” or “filter”.") }
         let limit = try input.number("limit", 1...500) ?? 60
         let files = try input.text("map", required: false) == nil ? maps() : [try find(input)]
         let first = filter.words.lowercased().split(whereSeparator: \.isWhitespace).first.map(String.init)
@@ -244,7 +248,7 @@ import CryptoKit
             guard let root = try? load(file) else { continue }
             func visit(_ n: MindNode, _ path: [Int], _ above: [String]) {
                 guard !isPrivate(n) else { return }
-                if filter.matches(n) {
+                if filter.matches(n), saved?.filter.matches(n) ?? true {
                     total += 1
                     if list.count < limit {
                         var hit: JSON = ["map": name(file), "id": Self.id(path), "title": n.shown]
@@ -261,6 +265,15 @@ import CryptoKit
         var out: JSON = ["matches": list, "total": total]
         if total > list.count { out["more"] = "Only the first \(list.count) of \(total) are shown. Search for something narrower, or use a higher limit." }
         return out
+    }
+
+    private func savedFilter(_ input: Input) throws -> SavedFilter? {
+        guard let name = try input.text("filter", required: false) else { return nil }
+        let all = savedFilters()
+        guard let found = all.first(where: { $0.name.lowercased() == name.lowercased() }) else {
+            throw Problem(message: all.isEmpty ? "The person has no saved filters." : "There's no filter called “\(name)”. There are: \(all.map(\.name).joined(separator: ", ")).")
+        }
+        return found
     }
 
     /// The part of a note where a word is, on one line.
@@ -295,6 +308,9 @@ import CryptoKit
         guard let root = try? load(front.file) else { throw Problem(message: "The map in front is private.") }
         var out: JSON = ["map": name(front.file.resolvingSymlinksInPath().standardizedFileURL), "revision": Self.revision(root),
                          "view": Self.viewNames.first { $0.value == front.style }?.key ?? "", "focus": front.ui.focusMode]
+        let filters = savedFilters()
+        if !filters.isEmpty { out["saved_filters"] = filters.map { ["name": $0.name, "finds": $0.filter.summary] } }
+        if let filter = front.ui.filter { out["filtered_by"] = filter.summary }
         let picked = front.ui.selection.map { [$0] + front.ui.extra } ?? []
         let paths = picked.compactMap { root.indexPath(of: $0) }.filter { !isHidden($0, in: root) }
         if let path = paths.first { out["selected"] = describe(root[path: path], path, depth: 0) }
@@ -312,6 +328,8 @@ import CryptoKit
         var display = Display(focus: try input.flag("focus"), levels: try input.number("levels", 0...100))
         if let view = try input.choice("view", Self.viewNames.map(\.key)) { display.style = Self.viewNames.first { $0.key == view }?.value }
         display.topic = try topic(input, "topic", in: root, required: false)
+        display.filter = try savedFilter(input)
+        display.showsAll = try input.flag("clear_filter") ?? false
         try await openMap(file)
         OpenMaps.display(display, file)
         return ["map": name(file), "revision": Self.revision(root), "opened": true]
@@ -889,7 +907,7 @@ import CryptoKit
              properties: ["query": text("Words that all have to be there."), "map": text("Search only this map. Leave out for all of them."),
                           "tags": ["type": "array", "items": ["type": "string"], "description": "Tags, without #. A topic with any of them is found."] as JSON,
                           "every_tag": yes("Find only topics that have all the tags."), "task": text("open for tasks to do, done, or all.", ["open", "done", "all"]),
-                          "limit": whole("How many at most. Normally 60.")]),
+                          "filter": text("Name of one of the person's saved filters. get_view lists them."), "limit": whole("How many at most. Normally 60.")]),
         Tool(name: "get_image", title: "See a map", ability: .read,
              description: "Returns a picture of a map or one branch. Use it to judge balance, length and lines. read_map is better for the words.",
              properties: ["map": map, "topic": text("Show only this topic id and what's under it."), "levels": whole("How many levels to show."),
@@ -901,7 +919,8 @@ import CryptoKit
              description: "Says which map is in front and which topic is selected. Use it when the person says \"this\" or \"here\".", properties: [:]),
         Tool(name: "open_map", title: "Open a map", ability: .show, description: "Opens a map in the app and shows it to the person. Can also select a topic and change the view.",
              properties: ["map": map, "topic": text("Topic id to select."), "view": text("How to draw the map.", viewNames.map(\.key)),
-                          "focus": yes("Fade everything outside the selected topic's branch."), "levels": whole("Fold to this many levels. 0 shows everything.", 0)],
+                          "focus": yes("Fade everything outside the selected topic's branch."), "levels": whole("Fold to this many levels. 0 shows everything.", 0),
+                          "filter": text("Name of a saved filter to turn on. get_view lists them."), "clear_filter": yes("Turn the filter off.")],
              idempotent: true),
         Tool(name: "create_map", title: "Create a map", ability: .create, description: "Makes a new map file in the shared folder. Never replaces a file.",
              properties: ["name": text("The map's name, which is also its center and file name."), "folder": text("Folder inside the shared one."),

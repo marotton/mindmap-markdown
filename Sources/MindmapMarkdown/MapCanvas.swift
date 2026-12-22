@@ -27,6 +27,8 @@ struct MapCanvas: View {
     var actions: MapActions? = nil
     /// Topics to show at full strength while focusing or filtering. `nil` = all of them.
     var bright: Set<UUID>? = nil
+    /// Colors from saved filters.
+    var tints: [UUID: Color] = [:]
     /// Topics an AI app changed, or suggests changing.
     var marks: [UUID: Review.Mark] = [:]
 
@@ -46,7 +48,7 @@ struct MapCanvas: View {
             ForEach(layout.nodes) { node in
                 NodeView(node: node, theme: theme,
                          selected: (node.id == selection || alsoSelected.contains(node.id)) && editing == nil,
-                         isDropTarget: node.id == dropTarget, mark: marks[node.id],
+                         isDropTarget: node.id == dropTarget, tint: tints[node.id], mark: marks[node.id],
                          hideText: node.id == editing,
                          toggleDone: actions.map { a in { a.toggleDone(node.id) } },
                          openNote: actions.map { a in { a.openNote(node.id) } }, openLink: actions?.openLink)
@@ -205,6 +207,7 @@ struct NodeView: View {
     let theme: Theme
     let selected: Bool
     let isDropTarget: Bool
+    var tint: Color? = nil
     var mark: Review.Mark? = nil
     let hideText: Bool
     var toggleDone: (() -> Void)? = nil
@@ -302,9 +305,14 @@ struct NodeView: View {
                     shape.fill(LinearGradient(colors: [color, color.opacity(0.82)], startPoint: .top, endPoint: .bottom))
                         .shadow(color: color.opacity(0.3), radius: 7, y: 3)
                 default:
-                    if theme.look.file.topicStyle == .boxed { shape.stroke(theme.line, lineWidth: 1.2) }
+                    if let tint { shape.fill(tint.opacity(theme.isDark ? 0.34 : 0.22)) }
+                    if theme.look.file.topicStyle == .boxed { shape.stroke(tint ?? theme.line, lineWidth: 1.2) }
                     shape.fill(selected ? theme.accent.opacity(0.12) : .clear)
                 }
+            }
+            .overlay {
+                // The center and main branches have a color of their own, so theirs goes around them.
+                if let tint, node.depth < 2 { shape.inset(by: -3).stroke(tint, lineWidth: 3) }
             }
             .overlay {
                 if selected {

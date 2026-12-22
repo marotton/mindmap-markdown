@@ -120,8 +120,13 @@ struct MindLayout {
         }
     }
 
-    init(root: MindNode, style: LayoutStyle, look: NodeStyle) {
+    /// `counting` is the whole map, when `root` leaves out some topics. Progress such as 1/2
+    /// then still counts all tasks.
+    init(root: MindNode, style: LayoutStyle, look: NodeStyle, counting whole: MindNode? = nil) {
         self.style = style
+        var tasks: [UUID: (done: Int, total: Int)] = [:]
+        func count(_ n: MindNode) { tasks[n.id] = n.progress; n.children.forEach(count) }
+        if let whole { count(whole) }
         let maxTextWidth = style == .outline ? 520 : NodeStyle.maxTextWidth
         self.maxTextWidth = maxTextWidth
         var heights: [UUID: CGFloat] = [:]
@@ -141,7 +146,7 @@ struct MindLayout {
             return (box, t)
         }
         func progress(_ n: MindNode, _ depth: Int) -> String? {
-            let p = n.progress
+            let p = tasks[n.id] ?? n.progress
             return depth > 0 && p.total > 0 ? "\(p.done)/\(p.total)" : nil
         }
         func vGap(_ childDepth: Int) -> CGFloat { childDepth == 1 ? 26 : childDepth == 2 ? 10 : 6 }

@@ -48,9 +48,9 @@ enum Exporter {
         return (data, image.width, image.height)
     }
 
-    @MainActor static func data(_ format: Format, document root: MindNode, layout: MindLayout, theme: Theme) -> Data? {
+    @MainActor static func data(_ format: Format, document root: MindNode, layout: MindLayout, theme: Theme, tints: [UUID: Color] = [:]) -> Data? {
         if format == .opml { return Data(opml(root).utf8) }
-        let content = MapCanvas(layout: layout, theme: theme)
+        let content = MapCanvas(layout: layout, theme: theme, tints: tints)
             .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom))
             .environment(\.colorScheme, theme.isDark ? .dark : .light)
         let renderer = ImageRenderer(content: content)
@@ -62,12 +62,12 @@ enum Exporter {
     }
 
     /// A map for paper: light colors, no background and a narrow margin.
-    @MainActor static func printout(_ root: MindNode, style: LayoutStyle, themeID: String) -> PDFDocument? {
+    @MainActor static func printout(_ root: MindNode, style: LayoutStyle, themeID: String, filters: [SavedFilter] = []) -> PDFDocument? {
         let chosen = ThemeLibrary.named(themeID)
         // Light text would vanish on white paper, so themes that are always dark use the default.
         let theme = Theme(chosen.light == nil ? ThemeLibrary.named(ThemeLibrary.defaultID) : chosen, dark: false)
         let layout = MindLayout(root: root, style: style, look: theme.look)
-        let renderer = ImageRenderer(content: MapCanvas(layout: layout, theme: theme).environment(\.colorScheme, .light))
+        let renderer = ImageRenderer(content: MapCanvas(layout: layout, theme: theme, tints: root.tints(filters).compactMapValues { $0.tint?.color(dark: false) }).environment(\.colorScheme, .light))
         let trim = MindLayout.padding - 24
         return pdf(renderer, box: CGRect(origin: .zero, size: layout.size).insetBy(dx: trim, dy: trim)).flatMap(PDFDocument.init)
     }
