@@ -83,6 +83,7 @@ import XCTest
         XCTAssertNil(MermaidMap.read("flowchart TD\nA[Start] ??? B"), "a chart it can't read is not half read")
         XCTAssertTrue(read("```mermaid\nsequenceDiagram\nA->>B: hi\n```").contains("A->>B: hi"))
         XCTAssertEqual(read("- Plan\n\n  ```mermaid\n  graph TD\n  A-->B\n  ```"), "Plan(A(B))")
+        XCTAssertEqual(read("```mermaid\ngraph TD\nA-->B\n```\n# P\n```mermaid\nmindmap\n  C\n```\n- after"), "A(B);P(C,after)", "charts keep their place")
         let back = n("Trip \"2\"", [n("[x] a <b> #x", [n("c")]), n("(d)")])
         XCTAssertEqual(MermaidMap.write(back), "mindmap\n  root((\"Trip #quot;2#quot;\"))\n    t2[\"☑ a #lt;b#gt; #35;x\"]\n      t3[\"c\"]\n    t4[\"(d)\"]\n")
         XCTAssertEqual(MermaidMap.read(MermaidMap.write(back)).map { $0.map(outline) }, ["Trip \"2\"(☑ a <b> #x(c),(d))"])

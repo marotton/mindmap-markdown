@@ -4,10 +4,13 @@ import Foundation
 /// lines. Nothing is left out: what isn't a heading or list item becomes a note or a topic.
 enum OutlineText {
     private final class Box {
-        var title: String, note: [String] = [], children: [Box] = [], ready: [MindNode] = []
-        init(_ title: String) { self.title = title }
+        let title: String, whole: MindNode?
+        var note: [String] = [], children: [Box] = []
+        init(_ title: String) { self.title = title; whole = nil }
+        /// A topic that's already complete, from a chart.
+        init(_ whole: MindNode) { title = ""; self.whole = whole }
         func node() -> MindNode {
-            MindNode(title: title, children: children.map { $0.node() } + ready, note: NoteText.tidy(note.joined(separator: "\n")))
+            whole ?? MindNode(title: title, children: children.map { $0.node() }, note: NoteText.tidy(note.joined(separator: "\n")))
         }
     }
 
@@ -34,7 +37,7 @@ enum OutlineText {
 
         /// Topics that later lines can go under. A heading has a level, a list item an indent.
         enum Place { case heading(Int), item(Int) }
-        var top: [Box] = [], charts: [Int: [MindNode]] = [:], open: [(place: Place, box: Box)] = []
+        var top: [Box] = [], open: [(place: Place, box: Box)] = []
         func add(_ title: String, at place: Place) {
             while let last = open.last {
                 switch (last.place, place) {
@@ -90,14 +93,13 @@ enum OutlineText {
         }
         func close(_ f: (mark: String, isChart: Bool, lines: [String])) {
             if f.isChart, let chart = MermaidMap.read(f.lines.joined(separator: "\n")) {
-                if let owner = open.last?.box { owner.ready += chart } else { charts[top.count, default: []] += chart }
+                if let owner = open.last?.box { owner.children += chart.map(Box.init) } else { top += chart.map(Box.init) }
                 return
             }
             if open.isEmpty { add("Code", at: .item(0)) }
             open.last!.box.note += [f.mark] + f.lines + [f.mark]
         }
-        // Charts that came before any topic, between the topics they were between.
-        return (0...top.count).flatMap { i in (charts[i] ?? []) + (i < top.count ? [top[i].node()] : []) }
+        return top.map { $0.node() }
     }
 
     /// A title on one line, without the double stars AI apps put around words. Underscores stay,
