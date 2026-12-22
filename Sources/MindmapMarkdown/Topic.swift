@@ -6,26 +6,25 @@ extension MindNode {
     static let inboxTitle = "Inbox"
 
     /// `nil` when the topic isn't a task.
-    var isDone: Bool? { Self.box(in: title) }
+    var isDone: Bool? { TitleParts(title).done }
 
-    /// The title without its task box.
-    var label: String { isDone == nil ? title : String(title.dropFirst(4)) }
+    /// The words of the title, without task box, connections or block ID.
+    var label: String { TitleParts(title).words }
 
-    private static func box(in title: String) -> Bool? {
-        if title.hasPrefix("[ ] ") { return false }
-        if title.hasPrefix("[x] ") || title.hasPrefix("[X] ") { return true }
-        return nil
-    }
-
-    /// Changes the words and keeps the task box, unless the new text brings its own.
+    /// Changes the words and keeps the rest, unless the new text brings its own.
     mutating func setLabel(_ text: String) {
-        guard Self.box(in: text) == nil, let done = isDone else { title = text; return }
-        title = (done ? "[x] " : "[ ] ") + text
+        let old = TitleParts(title)
+        var new = TitleParts(text)
+        new.done = new.done ?? old.done
+        new.connections = old.connections + new.connections.filter { c in !old.connections.contains { $0.target == c.target } }
+        new.blockID = old.blockID ?? new.blockID
+        title = new.title
     }
 
     mutating func setDone(_ done: Bool?) {
-        let text = label
-        title = done.map { ($0 ? "[x] " : "[ ] ") + text } ?? text
+        var parts = TitleParts(title)
+        parts.done = done
+        title = parts.title
     }
 
     /// Finished and total tasks below this topic.

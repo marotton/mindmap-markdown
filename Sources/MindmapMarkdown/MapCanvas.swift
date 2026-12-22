@@ -36,6 +36,11 @@ struct MapCanvas: View {
                 .frame(width: layout.size.width, height: layout.size.height)
                 .allowsHitTesting(false)
 
+            Canvas { ctx, _ in drawLines(ctx) }
+                .frame(width: layout.size.width, height: layout.size.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
             ForEach(layout.nodes) { node in
                 NodeView(node: node, theme: theme,
                          selected: node.id == selection && editing == nil,
@@ -65,6 +70,50 @@ struct MapCanvas: View {
 
     private func showsBadge(_ n: LaidOutNode) -> Bool {
         n.hiddenCount > 0 || (actions != nil && n.id == selection && n.childCount > 0 && editing == nil)
+    }
+
+    /// Dashed arrows between topics that belong together but sit on different branches.
+    private func drawLines(_ ctx: GraphicsContext) {
+        for line in layout.lines {
+            guard let from = layout[line.from], let a = layout[line.from]?.frame, let b = layout[line.to]?.frame else { continue }
+            let color = theme.muted.opacity(min(opacity(line.from), opacity(line.to)))
+            let middle = CGPoint(x: (a.midX + b.midX) / 2, y: (a.midY + b.midY) / 2)
+            let dx = b.midX - a.midX, dy = b.midY - a.midY, length = max(hypot(dx, dy), 1)
+            // Bow to one side, so the line doesn't lie on top of the branches.
+            let bow = min(90, length * 0.22)
+            var control = CGPoint(x: middle.x - dy / length * bow, y: middle.y + dx / length * bow)
+            var start = Self.edge(of: a.insetBy(dx: -5, dy: -4), toward: control), end = Self.edge(of: b.insetBy(dx: -6, dy: -5), toward: control)
+            // Between neighbors there's no room for a line, so it loops around the outer side.
+            if abs(dy) < 100, a.minX < b.maxX, b.minX < a.maxX {
+                let out: CGFloat = from.side < 0 ? -1 : 1
+                start = CGPoint(x: (out < 0 ? a.minX : a.maxX) + out * 8, y: a.midY)
+                end = CGPoint(x: (out < 0 ? b.minX : b.maxX) + out * 9, y: b.midY)
+                control = CGPoint(x: (out < 0 ? min(a.minX, b.minX) : max(a.maxX, b.maxX)) + out * 64, y: (a.midY + b.midY) / 2)
+            }
+            ctx.stroke(Path { $0.move(to: start); $0.addQuadCurve(to: end, control: control) },
+                       with: .color(color), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [5, 5]))
+            let angle = atan2(end.y - control.y, end.x - control.x)
+            ctx.stroke(Path { p in
+                p.move(to: CGPoint(x: end.x - 9 * cos(angle - 0.45), y: end.y - 9 * sin(angle - 0.45)))
+                p.addLine(to: end)
+                p.addLine(to: CGPoint(x: end.x - 9 * cos(angle + 0.45), y: end.y - 9 * sin(angle + 0.45)))
+            }, with: .color(color), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+            guard !line.label.isEmpty else { continue }
+            let text = ctx.resolve(Text(line.label).font(Font(theme.look.progressFont as CTFont)).foregroundColor(color))
+            let size = text.measure(in: CGSize(width: 180, height: 60))
+            let at = CGPoint(x: start.x / 4 + control.x / 2 + end.x / 4, y: start.y / 4 + control.y / 2 + end.y / 4)
+            let box = CGRect(x: at.x - size.width / 2 - 5, y: at.y - size.height / 2 - 2, width: size.width + 10, height: size.height + 4)
+            ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(theme.background[0]))
+            ctx.draw(text, in: box.insetBy(dx: 5, dy: 2))
+        }
+    }
+
+    /// Where a line from the middle of a box toward a point leaves the box.
+    static func edge(of box: CGRect, toward p: CGPoint) -> CGPoint {
+        let dx = p.x - box.midX, dy = p.y - box.midY
+        guard dx != 0 || dy != 0 else { return CGPoint(x: box.midX, y: box.midY) }
+        let t = min(dx == 0 ? .infinity : box.width / 2 / abs(dx), dy == 0 ? .infinity : box.height / 2 / abs(dy), 1)
+        return CGPoint(x: box.midX + dx * t, y: box.midY + dy * t)
     }
 
     /// Top-down and outline: a vertical line under each parent with a turn to each child.

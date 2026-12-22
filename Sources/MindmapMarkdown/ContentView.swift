@@ -69,7 +69,7 @@ struct ContentView: View {
             .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
         }
         .sheet(isPresented: Binding(get: { ui.versions != nil }, set: { if !$0 { ui.versions = nil } })) {
-            HistoryView(versions: ui.versions ?? [], name: root.title, current: root, theme: theme, style: style,
+            HistoryView(versions: ui.versions ?? [], name: root.label, current: root, theme: theme, style: style,
                         restore: { map in
                             ui.versions = nil
                             document.replace(with: map, actionName: "Restore Version", undo: undoManager)
@@ -98,7 +98,7 @@ struct ContentView: View {
             }
             let isNew = NSDocumentController.shared.document(for: window ?? NSWindow())?.fileURL == nil
             if nameFileAfterRoot, isNew {
-                FileNameSync.sync(window: window, title: root.title)   // new map: title it after the root
+                FileNameSync.sync(window: window, title: root.label)   // new map: title it after the root
             }
             guard window != nil, !ui.didOpen else { return }
             ui.didOpen = true
@@ -110,7 +110,7 @@ struct ContentView: View {
             if let path = MapOpener.takeTopic(for: url) { reveal(path) }
         }
         .onChange(of: autoHideToolbar) { _, on in ui.chrome.enabled = on }
-        .onChange(of: root.title) { _, title in
+        .onChange(of: root.label) { _, title in
             if nameFileAfterRoot { FileNameSync.sync(window: ui.window, title: title) }
         }
         // The panel is the only place inbox thoughts show, so it opens when the first one appears.
@@ -165,7 +165,9 @@ struct ContentView: View {
                 }
             }
         }
-        .overlay(alignment: .bottom) { if showHints { hintBar } }
+        .overlay(alignment: .bottom) {
+            if let id = ui.connectFrom, let node = root.find(id) { connectBar(node) } else if showHints { hintBar }
+        }
         .focusable()
         .focused($canvasFocused)
         .focusEffectDisabled()
@@ -268,7 +270,10 @@ struct ContentView: View {
 
     private func actions(_ layout: MindLayout) -> MapActions {
         MapActions(
-            select: { id in ui.selection = id; canvasFocused = true },
+            select: { id in
+                if ui.connectFrom != nil { connect(to: id) } else { ui.selection = id }
+                canvasFocused = true
+            },
             edit: { id in startEditing(id) },
             toggleFold: { id in ui.selection = id; toggleFold(id); canvasFocused = true },
             toggleDone: { id in toggleDone(id); canvasFocused = true },
@@ -435,6 +440,60 @@ struct ContentView: View {
         document.apply("Edit Note", undo: undoManager) { $0.update(id) { $0.note = note } }
     }
 
+    // MARK: Lines between topics
+
+    private func connect(to id: UUID) {
+        guard let from = ui.connectFrom else { return }
+        guard from != id else { return }          // still choosing
+        ui.connectFrom = nil
+        document.apply("Connect Topics", undo: undoManager) { $0.connect(from, to: id) }
+        ui.selection = from
+    }
+
+    private func nameLine(_ from: UUID, to: UUID, _ old: String) {
+        let alert = NSAlert(), field = NSTextField(string: old)
+        alert.messageText = "Words on the line"
+        alert.informativeText = "Say how the two topics are related, or leave it empty."
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        document.apply("Name Line", undo: undoManager) { $0.connect(from, to: to, label: field.stringValue) }
+    }
+
+    private func connectBar(_ node: MindNode) -> some View {
+        HStack(spacing: 12) {
+            Text("Click the topic to connect to “\(node.shown)”").lineLimit(1)
+            Button("Cancel") { ui.connectFrom = nil; canvasFocused = true }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.bottom, 12)
+    }
+
+    // MARK: A branch as its own map
+
+    private func moveToNewMap() {
+        guard let id = ui.selection, id != root.id, let branch = root.find(id), let here = fileURL else { return }
+        commitNote()
+        let library = MapLibrary.folder(for: here)
+        let panel = NSSavePanel()
+        panel.message = "Make a new map from this branch. A link to it stays here."
+        panel.allowedContentTypes = [.markdownText]
+        panel.directoryURL = here.deletingLastPathComponent()
+        panel.nameFieldStringValue = MindNode.fileName(for: branch.label) + ".md"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        do { try move(branch.id, to: file, from: here, library: library) }
+        catch { NSLog("Mindmap Markdown: couldn't move the branch: \(error.localizedDescription)"); NSAlert(error: error).runModal() }
+    }
+
+    /// The new file is written and checked first, so the branch never exists in neither place.
+    private func move(_ id: UUID, to file: URL, from here: URL, library: URL) throws {
+        try BranchMover.move(id, in: document, undo: undoManager, to: file, from: here, library: library)
+    }
+
     // MARK: Tasks
 
     private func toggleTask() {
@@ -540,6 +599,11 @@ struct ContentView: View {
                 commitNote()
                 if let id = ui.selection { document.apply("Merge Topics", undo: undoManager) { $0.mergeWithNext(id) } }
             },
+            MapCommand(title: "Move Branch to New Map…", group: .branch, enabled: topic != nil && fileURL != nil, run: moveToNewMap),
+            MapCommand(title: "Connect to Another Topic", group: .connect, key: key("c", [.command, .option]), enabled: node != nil) {
+                ui.connectFrom = ui.selection
+                canvasFocused = true
+            },
             MapCommand(title: "Move Topic to Brain Dump", group: .edit, key: key("i", [.command, .shift]),
                        enabled: topic != nil, run: moveToInbox),
             MapCommand(title: "Add Thought", group: .edit, key: key("d", [.command, .shift]), run: showInbox),
@@ -549,6 +613,19 @@ struct ContentView: View {
             MapCommand(title: ui.focusMode ? "Turn Off Focus" : "Focus on Selected Branch", group: .view,
                        key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
         ]
+        if let node, !node.connections.isEmpty {
+            let ids = root.blockIDs
+            for c in node.connections {
+                guard let to = ids[c.target], let other = root.find(to) else { continue }
+                // Two topics can share a name. Commands can't.
+                let twins = list.filter { $0.title.hasPrefix("Remove Line to “\(other.shown)”") }.count
+                let name = twins == 0 ? "“\(other.shown)”" : "“\(other.shown)” (\(twins + 1))"
+                list.append(MapCommand(title: "Words on Line to \(name)…", group: .connect) { nameLine(node.id, to: to, c.label) })
+                list.append(MapCommand(title: "Remove Line to \(name)", group: .connect) {
+                    document.apply("Remove Line", undo: undoManager) { $0.disconnect(node.id, c.target) }
+                })
+            }
+        }
         for (i, (name, link)) in MapLink.names(node?.links ?? []).enumerated() {
             list.append(MapCommand(title: "Open “\(name)”", group: .link,
                                    key: i == 0 ? key("l", [.command, .option]) : nil) { follow(link) })
@@ -629,6 +706,13 @@ struct ContentView: View {
         guard ui.editing == nil, !ui.showPalette else { return .ignored }
         let mods = press.modifiers
         let cmd = mods.contains(.command)
+
+        if ui.connectFrom != nil {
+            if press.key == .escape { ui.connectFrom = nil; return .handled }
+            if press.key == .return, let id = ui.selection { connect(to: id); return .handled }
+            // Arrow keys still move the selection. Anything else would change the map.
+            guard [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(press.key), mods.isDisjoint(with: [.command]) else { return .handled }
+        }
 
         switch press.key {
         case .tab where mods.isEmpty: addChild(); return .handled
@@ -746,7 +830,7 @@ struct ContentView: View {
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format.type]
-        let name = FileNameSync.sanitized(root.title)
+        let name = FileNameSync.sanitized(root.shown)
         panel.nameFieldStringValue = "\(name.isEmpty ? "Mind Map" : name).\(format.rawValue)"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
@@ -902,6 +986,8 @@ final class EditorUIState: ObservableObject {
     @Published var thought = ""
     /// A thought that search led to, marked in the panel.
     @Published var foundThought: UUID?
+    /// The topic a new line starts from, while the person picks the other end.
+    @Published var connectFrom: UUID?
     @Published var focusMode = false
     @Published var tag: String?
     @Published var showPalette = false
