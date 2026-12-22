@@ -53,6 +53,7 @@ extension MindNode {
         let at = before.flatMap { siblings.firstIndex(of: $0) }
         let next = at.flatMap { siblings[$0...].first { !ids.contains($0) } }
         for id in ids { _ = MapEdit.move(id, parent: parent, before: next).apply(to: &self) }
+        update(parent) { $0.collapsed = false }         // or they would seem to vanish
     }
 
     /// Copies of topics that can live next to the originals: new identities, and block IDs that

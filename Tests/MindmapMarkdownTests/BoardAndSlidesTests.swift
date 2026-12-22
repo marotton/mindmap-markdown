@@ -71,6 +71,8 @@ for node in ll.nodes where node.depth > 1 { XCTAssertTrue(ll.cards[0].frame.cont
             var m = n("M", [n("X", [n("a"), n("b")]), n("Y", [n("c"), n("d"), n("e")])])
             m.move(move.map { id($0, in: m) }, under: id(parent, in: m), before: before.map { id($0, in: m) }); return outline(m)
         }
+        var folded = map; folded.update(id("Doing")) { $0.collapsed = true }; folded.move([id("Price")], under: id("Doing"), before: nil)
+        XCTAssertFalse(folded.find(id("Doing"))!.collapsed); XCTAssertEqual(folded.find(id("Doing"))!.children.map(\.label), ["Icon", "Price"])
         XCTAssertEqual(after(["a", "b"], "c"), "M(X,Y(a,b,c,d,e))"); XCTAssertEqual(after(["a", "b"], nil), "M(X,Y(c,d,e,a,b))"); XCTAssertEqual(after(["a", "d"], "d"), "M(X(b),Y(c,a,d,e))")
         XCTAssertEqual(after(["e"], "c"), "M(X(a,b),Y(e,c,d))"); XCTAssertEqual(after(["c", "e"], "e"), "M(X(a,b),Y(d,c,e))"); XCTAssertEqual(after(["Y"], "X", "M"), "M(Y(c,d,e),X(a,b))")
     }
