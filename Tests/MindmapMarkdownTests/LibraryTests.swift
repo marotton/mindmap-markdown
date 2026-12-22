@@ -49,6 +49,19 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(MapLibrary.isMap(new))
     }
 
+    @MainActor func testACreatedMapIsFoundByItsLink() throws {
+        let here = try file("maps/now.md", "# Now")
+        for target in ["Plan", "work/Plan", "a/b/New One", "maps/Next"] {
+            let link = MapLink(target: target, shown: "")
+            XCTAssertNil(link.resolve(from: here, in: MapLibrary.markdownFiles(in: folder)), target)
+            let made = try MapOpener.write(MindNode(title: "x"), to: try XCTUnwrap(link.newFile(from: here, library: folder)))
+            XCTAssertEqual(link.resolve(from: here, in: MapLibrary.markdownFiles(in: folder))?.resolvingSymlinksInPath().path,
+                           made.resolvingSymlinksInPath().path, target)
+        }
+        XCTAssertNil(MapLink(target: "a:b", shown: "").newFile(from: here, library: folder))
+        XCTAssertNil(MapLink(target: ".hidden", shown: "").newFile(from: here, library: folder))
+    }
+
     // MARK: Library
 
     func testTheLibraryIsTheVaultOrTheFolder() throws {
@@ -64,9 +77,12 @@ final class LibraryTests: XCTestCase {
     @MainActor func testSearchCoversOtherMapsAndSeesChanges() async throws {
         let here = try file("here.md", "# Here"), other = try file("Garage.md", "# Garage\n\n## Power\n\n- [ ] Shop lights #buy\n\n  from the hardware store\n")
         try file("note.md", "- Shop lights\n", map: false)
-        let index = MapIndex.shared
+        let index = MapIndex(), elsewhere = MapIndex()
         index.refresh(for: here); await index.finish()
         XCTAssertEqual(Set(index.maps.map(\.file.lastPathComponent)), ["here.md", "Garage.md"])
+        elsewhere.refresh(for: try file("other/vault/x.md", "# X")); await elsewhere.finish()
+        XCTAssertEqual(elsewhere.maps.count, 1); XCTAssertEqual(index.maps.count, 2, "windows don't share results")
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("other"))
         let hits = MapLibrary.search("LIGHTS shop", in: index.maps)
         XCTAssertEqual(hits.map(\.title), ["Shop lights #buy"]); XCTAssertEqual(hits.map(\.path), [[0, 0]])
         XCTAssertEqual(MapLibrary.search("hardware", in: index.maps).count, 1, "notes are searched too")

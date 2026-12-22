@@ -58,11 +58,9 @@ enum MapLibrary {
     }
 }
 
-/// Keeps the maps in a folder in memory while the command palette is in use. Files are read in
-/// the background, and read again only after they change.
+/// Keeps the maps in a folder in memory for one editor's command palette. Files are read in the
+/// background, and read again only after they change.
 @MainActor final class MapIndex: ObservableObject {
-    static let shared = MapIndex()
-
     @Published private(set) var maps: [(file: URL, root: MindNode)] = []
     private(set) var files: [URL] = []
     private struct Entry: Sendable { let changed: Date; let root: MindNode? }

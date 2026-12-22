@@ -38,7 +38,7 @@ import UniformTypeIdentifiers
                 let found = link.resolve(from: file, in: MapLibrary.markdownFiles(in: folder, downloadedOnly: false))
                 return (found, found.map(MapLibrary.isMap) ?? false)
             }.value
-            guard let found else { offerNew(link, near: file); return }
+            guard let found else { offerNew(link, near: file, library: folder); return }
             if isMap || !Preferences.requireType { open(found); return }
             let inVault = FileManager.default.fileExists(atPath: folder.appendingPathComponent(".obsidian").path)
             let alert = NSAlert()
@@ -54,23 +54,25 @@ import UniformTypeIdentifiers
         }
     }
 
-    private static func offerNew(_ link: MapLink, near file: URL) {
-        let name = FileNameSync.sanitized((link.target as NSString).lastPathComponent)
-        guard !name.isEmpty else { return }
+    private static func offerNew(_ link: MapLink, near file: URL, library: URL) {
+        let name = (link.target as NSString).lastPathComponent
+        guard let new = link.newFile(from: file, library: library) else {
+            say("There’s no map called “\(link.target)”.", "It can’t be created because the name isn’t allowed for a file.")
+            return
+        }
         let alert = NSAlert()
         alert.messageText = "There’s no map called “\(name)”."
-        alert.informativeText = "You can create it next to this map."
+        alert.informativeText = "You can create it in “\(new.deletingLastPathComponent().lastPathComponent)”."
         alert.addButton(withTitle: "Create Map")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            open(try write(MindNode(title: name), to: file.deletingLastPathComponent().appendingPathComponent(name + ".md")))
-        } catch { NSAlert(error: error).runModal() }
+        do { open(try write(MindNode(title: name), to: new)) } catch { NSAlert(error: error).runModal() }
     }
 
     /// Never replaces a file that's already there.
     @discardableResult
     static func write(_ map: MindNode, to file: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(MarkdownCodec.serialize(map).utf8).write(to: file, options: .withoutOverwriting)
         return file
     }

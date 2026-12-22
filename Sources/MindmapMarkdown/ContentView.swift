@@ -15,7 +15,7 @@ struct ContentView: View {
     @AppStorage("startWithBrainDump") private var startWithBrainDump = true
 
     @StateObject private var ui: EditorUIState
-    @ObservedObject private var index = MapIndex.shared
+    @StateObject private var index = MapIndex()
     @FocusState private var canvasFocused: Bool
 
     /// Tests pass in their own state to drive the editor.
