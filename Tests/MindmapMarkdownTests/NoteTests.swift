@@ -44,7 +44,7 @@ final class NoteTests: XCTestCase {
     }
 
     func testNoteLinesThatLookLikeMarkdownStayInTheNote() {
-        let lines = ["- x", "* x", "+", "# x", "1. x", "12) x", "1\\. x", "1\\\\. x", "> x", "| a |", "```", "~~~", "---", "===", "***", "* * *",
+        let lines = ["- x", "* x", "+", "# x", "1. x", "12) x", "1\\. x", "1\\\\. x", "123456789. x", "1234567890. x", "> x", "| a |", "```", "~~~", "---", "===", "***", "* * *",
                      "<!-- x -->", "<b>", "\\- x", "\\\\- x", "\\", "\\x", "[ ] x", "1.5 x", "#tag", "-x", "2026-12-21", "a - b", "$x$"]
         for line in lines {
             let map = MindNode(title: "M", children: [MindNode(title: "A", note: "before\n\(line)\nafter"), MindNode(title: "B", note: line)], note: line)
@@ -111,7 +111,7 @@ final class NoteTests: XCTestCase {
 
     func testAnyFileThatOpensKeepsItsWordsInOrder() {
         var rng = Seeded(state: 11), opened = 0
-        let starts = ["", "", "", "- ", "- ", "* ", "+ ", "# ", "## ", "### ", "#### ", "1. ", "> ", "| ", "```", "---", "===", "<b>", "\\- ", "- [ ] "]
+        let starts = ["", "", "", "- ", "- ", "* ", "+ ", "# ", "## ", "### ", "#### ", "1. ", "1234567890. ", "> ", "| ", "```", "---", "===", "<b>", "\\- ", "- [ ] "]
         let indents = ["", "", "", "  ", "  ", "    ", "      ", "\t", " ", "   "]
         func words(_ s: String) -> [String] {
             s.split { !$0.isLetter && !$0.isNumber }.map(String.init)
