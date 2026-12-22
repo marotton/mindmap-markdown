@@ -148,6 +148,10 @@ import XCTest
         access.reviews = true; access.ask = .always
         await fails("add_topics", ["map": "Trip", "revision": try! await revision(), "parent": "0", "topics": ["x"]], "couldn't be opened")
         XCTAssertEqual(opened.count, 1, "the map opens, so the person can decide")
+        access.abilities.remove(.show)
+        await fails("add_topics", ["map": "Trip", "revision": try! await revision(), "parent": "0", "topics": ["x"]], "opening maps is turned off")
+        XCTAssertEqual(opened.count, 1, "but not when that's turned off")
+        access.abilities.insert(.show)
         let url = folder.appendingPathComponent("maps/Trip.md").resolvingSymlinksInPath(), saved = try text("maps/Trip.md")
         let doc = MindMapDocument(root: try MapStore.read(url).root), undo = UndoManager()
         tools.document = { $0.resolvingSymlinksInPath().path == url.path ? (doc, undo) : nil }

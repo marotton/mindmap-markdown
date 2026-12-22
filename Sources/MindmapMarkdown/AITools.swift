@@ -224,9 +224,12 @@ import CryptoKit
             try Task.checkCancellation()
             guard access().allows(ability) else { throw Problem(message: "This was turned off in Settings.") }
             guard maps().contains(file) else { throw Problem(message: "This map isn't shared anymore.") }
+            // A change can only be reviewed where the person can see it.
+            if document(file) == nil, access().reviews, !access().allows(.show) {
+                throw Problem(message: "The person reviews changes on the map, but this map is closed and opening maps is turned off in Settings. Ask them to open it.")
+            }
         }
         try isStillAllowed()
-        // A change can only be reviewed where the person can see it.
         if document(file) == nil, access().reviews || access().opensChangedMaps {
             try await openMap(file)
             try isStillAllowed()

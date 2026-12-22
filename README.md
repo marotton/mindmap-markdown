@@ -255,7 +255,8 @@ Codex, LM Studio, Cursor and others.
 - **You keep or discard each change.** Changes to topics wait on the map with a dashed outline, and
   topics to be deleted are crossed out. A bar at the bottom goes through them: **⌥⌘↩** keeps one and
   **⌥⌘⌫** discards it. Nothing is saved until you keep it, and closing the map discards the rest. If
-  you edit a suggested topic, that keeps it. A map opens when there's something to decide.
+  you edit a suggested topic, that keeps it. A closed map opens when there's something to decide. If
+  opening maps is turned off, closed maps can't be changed.
 - **Ask me first** covers creating maps and moving them to the Trash. It can be always, before
   deleting (the usual setting), or never. If you turn off keeping and discarding in Settings, it
   covers changes to topics too, and they're made right away. If you
