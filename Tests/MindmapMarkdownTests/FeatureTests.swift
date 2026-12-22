@@ -39,8 +39,8 @@ final class FeatureTests: XCTestCase {
     func testTags() {
         XCTAssertEqual(leaf("see #a-b and #x/y, C# #5 #2nd a#no").tags, ["a-b", "x/y", "2nd"])
         XCTAssertEqual(map.tagCounts.map(\.tag), ["buy", "call"]); XCTAssertEqual(map.tagCounts.map(\.count), [2, 1])
-        XCTAssertEqual(map.topics(tagged: "call"), [map.id, id("A"), id("three"), id("deep #call")])
-        XCTAssertEqual(map.topics(tagged: "none"), [])
+        XCTAssertEqual(map.withParents(Set(map.matches(TopicFilter(tags: ["call"])))), [map.id, id("A"), id("three"), id("deep #call")])
+        XCTAssertEqual(map.withParents(Set(map.matches(TopicFilter(tags: ["none"])))), [])
     }
 
     func testFocusKeepsThePathAndEverythingBelow() {

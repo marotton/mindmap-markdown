@@ -16,23 +16,32 @@ struct ContentView: View {
 
     @StateObject private var ui: EditorUIState
     @StateObject private var index = MapIndex()
+    @ObservedObject private var filters: FilterStore
     @FocusState private var canvasFocused: Bool
 
     /// Tests pass in their own state to drive the editor.
-    init(document: MindMapDocument, ui: @autoclosure @escaping () -> EditorUIState = EditorUIState()) {
+    init(document: MindMapDocument, ui: @autoclosure @escaping () -> EditorUIState = EditorUIState(), filters: FilterStore? = nil) {
         self.document = document
+        self.filters = filters ?? .shared
         _ui = StateObject(wrappedValue: ui())
     }
 
     private var theme: Theme { Theme(ThemeLibrary.named(themeID), dark: colorScheme == .dark) }
     private var style: LayoutStyle { LayoutStyle(rawValue: styleRaw) ?? .balanced }
     private var root: MindNode { document.root }
-    private func currentLayout() -> MindLayout { MindLayout(root: shown.arranged, style: style, look: theme.look) }
+    private func currentLayout() -> MindLayout { MindLayout(root: drawn, style: style, look: theme.look, counting: ui.hidesOthers ? shown.arranged : nil) }
 
     /// The map with the changes AI apps suggest. Reading for the screen uses this. Changing and
     /// saving use `root`.
     private var shown: MindNode { document.review.display }
     private var suggestions: [Suggestion] { document.review.suggestions }
+
+    /// The part of the map that's drawn. The selected topic stays, or a new one would vanish
+    /// before it has the words the filter looks for.
+    private var drawn: MindNode {
+        guard let filter = ui.filter, ui.hidesOthers else { return shown.arranged }
+        return shown.arranged.keeping(Set(shown.matches(filter) + [ui.selection, ui.editing].compactMap { $0 }))
+    }
 
     /// Call before the person changes topics: working on a suggested topic keeps it.
     private func own(_ topics: UUID?...) { document.adopt(topics, undo: undoManager) }
@@ -41,7 +50,7 @@ struct ContentView: View {
     private var bright: Set<UUID>? {
         var sets: [Set<UUID>] = []
         if ui.focusMode, let id = ui.selection { sets.append(shown.focusSet(on: id)) }
-        if let tag = ui.tag { sets.append(shown.topics(tagged: tag)) }
+        if let filter = ui.filter { sets.append(shown.withParents(Set(shown.matches(filter)))) }
         if ui.find != nil, !found.isEmpty { sets.append(shown.withParents(Set(found.map(\.topic)))) }
         guard let first = sets.first else { return nil }
         return sets.dropFirst().reduce(first) { $0.intersection($1) }
@@ -63,7 +72,16 @@ struct ContentView: View {
         }
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        .overlay(alignment: .topTrailing) { if ui.find != nil, !ui.showPalette { findBar.padding(.top, 14).padding(.trailing, 18) } }
+        .overlay(alignment: .topTrailing) {
+            if !ui.showPalette {
+                VStack(alignment: .trailing, spacing: 10) {
+                    if ui.find != nil { findBar }
+                    if let filter = ui.filter { filterBar(filter) }
+                }
+                .padding(.top, 14).padding(.trailing, 18)
+            }
+        }
+        .sheet(isPresented: Binding(get: { ui.filterDraft != nil }, set: { if !$0 { ui.filterDraft = nil } })) { filterEditor }
         .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
         .focusedSceneValue(\.mapCommands, MapCommands(list: commands, print: printMap, openPalette: openPalette))
         .toolbar { toolbar }
@@ -144,8 +162,9 @@ struct ContentView: View {
         }
         // The panel is the only place inbox thoughts show, so it opens when the first one appears.
         .onChange(of: shown.inbox.isEmpty) { _, isEmpty in if !isEmpty { ui.showInbox = true } }
+        // When the last topic with a tag is gone, so is the reason to filter by it.
         .onChange(of: shown.tagCounts.map(\.tag)) { _, tags in
-            if let tag = ui.tag, !tags.contains(tag) { ui.tag = nil }
+            if let tag = ui.filter?.onlyTag, !tags.contains(where: { TopicFilter.has([$0], tag) }) { ui.filter = nil }
         }
     }
 
@@ -201,6 +220,7 @@ struct ContentView: View {
                 else if showHints { hintBar }
             }
         }
+        .overlay(alignment: .bottomLeading) { filterKey }
         .focusable()
         .focused($canvasFocused)
         .focusEffectDisabled()
@@ -228,7 +248,7 @@ struct ContentView: View {
     private func mapStack(_ layout: MindLayout) -> some View {
         ZStack(alignment: .topLeading) {
             MapCanvas(layout: layout, theme: theme, selection: ui.selection, alsoSelected: ui.extra, editing: ui.editing,
-                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright,
+                      dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright, tints: tints,
                       marks: document.review.marks.merging(ui.marked.map { ($0, .changed) }) { a, _ in a })
             if let id = ui.editing, let node = layout[id] {
                 editor(for: node)
@@ -615,6 +635,62 @@ struct ContentView: View {
         ui.find?.result = "Replaced \(count)" + (count < matches.count ? ", left \(matches.count - count) in links or as the only word" : "")
     }
 
+    // MARK: Filters
+
+    private var tints: [UUID: Color] {
+        shown.tints(filters.filters).compactMapValues { $0.tint?.color(dark: theme.isDark) }
+    }
+
+    @ViewBuilder private var filterKey: some View {
+        let used = Set(shown.arranged.tints(filters.filters).values.map(\.id))
+        if !used.isEmpty {
+            FilterKey(filters: filters.filters.filter { used.contains($0.id) }, isDark: theme.isDark, text: theme.muted) { ui.filter = $0.filter }
+        }
+    }
+
+    private func filterBar(_ filter: TopicFilter) -> some View {
+        let saved = filters.filters.first { $0.filter == filter }
+        return FilterBar(title: saved?.name ?? filter.summary, count: shown.matches(filter).count, hidesOthers: $ui.hidesOthers, canSave: saved == nil,
+                         select: selectFiltered, save: { edit(SavedFilter(filter: filter)) }, clear: { ui.filter = nil; canvasFocused = true })
+    }
+
+    private func edit(_ filter: SavedFilter) {
+        ui.filterTags = filter.filter.tags.joined(separator: ", ")
+        ui.filterDraft = filter
+    }
+
+    @ViewBuilder private var filterEditor: some View {
+        if let draft = ui.filterDraft {
+            let old = filters.filters.first { $0.id == draft.id }
+            FilterEditor(draft: Binding(get: { ui.filterDraft ?? draft }, set: { if ui.filterDraft != nil { ui.filterDraft = $0 } }), tagText: $ui.filterTags,
+                         isNew: old == nil, count: shown.matches(draft.filter).count, save: {
+                // A filter that's on changes along with its new version.
+                if old == nil || ui.filter == old?.filter { ui.filter = draft.filter }
+                filters.save(draft)
+                ui.filterDraft = nil
+            }, delete: {
+                if ui.filter == old?.filter { ui.filter = nil }
+                filters.remove(draft.id)
+                ui.filterDraft = nil
+            }, cancel: { ui.filterDraft = nil })
+        }
+    }
+
+    private func selectFiltered() {
+        guard let filter = ui.filter else { return }
+        // Only what can be seen on the map. Folded branches open first.
+        let ids = shown.arranged.matches(filter).filter { $0 != root.id }
+        guard let first = ids.first else {
+            // The center can't be changed together with others, but it can be what was looked for.
+            if filter.matches(root) { ui.extra = []; ui.selection = root.id; canvasFocused = true } else { NSSound.beep() }
+            return
+        }
+        let folded = shown.foldedAbove(ids)
+        if !folded.isEmpty { document.apply("Expand", undo: undoManager) { map in folded.forEach { map.update($0) { $0.collapsed = false } } } }
+        select(first, with: Set(ids))
+        canvasFocused = true
+    }
+
     // MARK: Notes
 
     private func editNote() {
@@ -976,10 +1052,16 @@ struct ContentView: View {
                                    key: key(KeyEquivalent(Character("\(level)")), [.command, .option])) { fold(to: level) })
         }
         list.append(MapCommand(title: "Show All Levels", group: .fold, key: key("0", [.command, .option])) { fold(to: nil) })
-        for (tag, _) in shown.tagCounts where tag != ui.tag {
-            list.append(MapCommand(title: "Show Only #\(tag)", group: .filter) { ui.tag = tag })
+        for (tag, _) in shown.tagCounts where tag != ui.filter?.onlyTag {
+            list.append(MapCommand(title: "Show Only #\(tag)", group: .filter) { ui.filter = TopicFilter(tags: [tag]) })
         }
-        if ui.tag != nil { list.append(MapCommand(title: "Show All Tags", group: .filter) { ui.tag = nil }) }
+        for f in filters.filters {
+            if f.filter != ui.filter { list.append(MapCommand(title: "Filter: \(f.name)", group: .filter) { ui.filter = f.filter }) }
+            list.append(MapCommand(title: "Edit Filter: \(f.name)…", group: .filter) { edit(f) })
+        }
+        list.append(MapCommand(title: "New Filter…", group: .find) { edit(SavedFilter(filter: ui.filter.flatMap { f in filters.filters.contains { $0.filter == f } ? nil : f } ?? TopicFilter())) })
+        list.append(MapCommand(title: "Select Filtered Topics", group: .find, enabled: ui.filter != nil, run: selectFiltered))
+        list.append(MapCommand(title: "Turn Off Filter", group: .find, enabled: ui.filter != nil) { ui.filter = nil })
         for t in ThemeLibrary.all where t.id != themeID {
             list.append(MapCommand(title: "Theme: \(t.name)", group: .filter) { themeID = t.id })
         }
@@ -1057,7 +1139,7 @@ struct ContentView: View {
         case .delete, .deleteForward: deleteSelected(); return .handled
         case .space where mods.isEmpty: toggleFold(ui.selection); return .handled
         case .escape:
-            if ui.find != nil { closeFind() } else { ui.extra = []; ui.selection = nil }
+            if ui.find != nil { closeFind() } else if ui.filter != nil { ui.filter = nil } else { ui.extra = []; ui.selection = nil }
             return .handled
         case .upArrow where mods.contains(.shift) && !cmd: extend { navigateVertical(-1) }; return .handled
         case .downArrow where mods.contains(.shift) && !cmd: extend { navigateVertical(1) }; return .handled
@@ -1153,7 +1235,7 @@ struct ContentView: View {
 
     private func printMap() {
         commitNote()
-        guard let page = Exporter.printout(root.arranged, style: style, themeID: themeID),
+        guard let page = Exporter.printout(root.arranged, style: style, themeID: themeID, filters: filters.filters),
               let job = Exporter.printOperation(page) else {
             NSLog("Mindmap Markdown: couldn't prepare the map for printing")
             NSSound.beep()
@@ -1165,7 +1247,7 @@ struct ContentView: View {
 
     private func export(_ format: Exporter.Format) {
         guard let data = Exporter.data(format, document: root,
-                                       layout: MindLayout(root: root.arranged, style: style, look: theme.look), theme: theme) else {
+                                       layout: MindLayout(root: root.arranged, style: style, look: theme.look), theme: theme, tints: tints) else {
             NSLog("Mindmap Markdown: couldn't export as \(format.rawValue)")
             NSSound.beep()
             return
@@ -1199,17 +1281,29 @@ struct ContentView: View {
             Toggle(isOn: $ui.focusMode) { Label("Focus", systemImage: "scope") }
                 .help("Fade everything outside the selected branch (⇧⌘F)")
             Menu {
+                Picker("Filter", selection: $ui.filter) {
+                    Text("All topics").tag(TopicFilter?.none)
+                    ForEach(filters.filters) { Text($0.name).tag(Optional($0.filter)) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+                Button("New Filter…") { edit(SavedFilter()) }
+                if !filters.filters.isEmpty {
+                    Menu("Edit") { ForEach(filters.filters) { f in Button(f.name + "…") { edit(f) } } }
+                    if filters.filters.filter({ $0.tint != nil }).count > 1 {
+                        Menu("Color First") { ForEach(filters.filters.dropFirst()) { f in Button(f.name) { filters.move(f.id, by: -1) } } }
+                    }
+                }
+                Divider()
                 let tags = shown.tagCounts
                 if tags.isEmpty { Text("Type #tag in a topic to filter by it") }
-                Picker("Tag", selection: $ui.tag) {
-                    Text("All topics").tag(String?.none)
-                    ForEach(tags, id: \.tag) { Text("#\($0.tag) (\($0.count))").tag(Optional($0.tag)) }
+                Picker("Tag", selection: $ui.filter) {
+                    ForEach(tags, id: \.tag) { Text("#\($0.tag) (\($0.count))").tag(Optional(TopicFilter(tags: [$0.tag]))) }
                 }
                 .pickerStyle(.inline).labelsHidden()
             } label: {
-                Label("Tags", systemImage: ui.tag == nil ? "tag" : "tag.fill")
+                Label("Filter", systemImage: ui.filter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
-            .help("Show only topics with a tag")
+            .help("Show only some topics, by tag, task or words")
 
             Menu {
                 Picker("Theme", selection: $themeID) {
@@ -1342,7 +1436,12 @@ final class EditorUIState: ObservableObject {
     /// The topic a new line starts from, while the person picks the other end.
     @Published var connectFrom: UUID?
     @Published var focusMode = false
-    @Published var tag: String?
+    @Published var filter: TopicFilter?
+    /// Leaves topics the filter doesn't find off the map, instead of fading them.
+    @Published var hidesOthers = false
+    /// The filter being made or changed.
+    @Published var filterDraft: SavedFilter?
+    @Published var filterTags = ""
     @Published var showPalette = false
     @Published var paletteQuery = ""
     @Published var paletteRow = 0

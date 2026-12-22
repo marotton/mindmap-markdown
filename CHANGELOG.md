@@ -27,7 +27,9 @@ Based on the original version 1.0.4.
 - **Focus** (⇧⌘F) fades everything outside the selected branch.
 - **Tasks** have a checkbox you can click, and branches show progress such as 2/5. ⌘L turns a
   topic into a task and ⌘Return completes it.
-- **Tags**: `#tag` in a topic is recognized, and the tag menu shows only matching topics.
+- **Tags**: `#tag` in a topic is recognized, and the filter menu shows only matching topics.
+- **Saved filters** by tag, task and words. A filter can fade or hide everything else, select what it
+  finds, and color it on every map.
 - **Command palette** (⌘K) runs any command and jumps to any topic. The same commands are in the
   new Map menu.
 - **Mermaid viewer** (⇧⌘M, or **File ▸ View Mermaid Charts…**). Shows every chart in a note, or a
