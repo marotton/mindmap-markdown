@@ -81,6 +81,7 @@ enum Capture {
         panel.allowedContentTypes = [.markdownText]
         panel.nameFieldStringValue = "Thoughts.md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard !MapOpener.isOpen(url) else { return }
         do {
             // The panel has already asked before replacing a file.
             let map = MindNode(title: url.deletingPathExtension().lastPathComponent)
