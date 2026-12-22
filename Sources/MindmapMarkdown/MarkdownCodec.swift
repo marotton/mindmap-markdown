@@ -103,26 +103,7 @@ enum MarkdownCodec {
 
     static func serialize(_ root: MindNode, frontMatter: FrontMatter = FrontMatter(),
                           modified: Date = Date()) -> String {
-        var lines = [frontMatter.render(modified: modified), "", heading(1, root.title)]
-
-        /// A note is a paragraph of its own, indented to sit inside its list item.
-        func note(_ node: MindNode, indent: String) {
-            let text = NoteText.save(node.note)
-            if !text.isEmpty { lines += [""] + text.map { $0.isEmpty ? "" : indent + $0 } }
-        }
-
-        var noteEnds: Set<Int> = []
-        func bullets(_ nodes: [MindNode], _ level: Int) {
-            let indent = String(repeating: "  ", count: level)
-            for node in nodes {
-                // After a note, a blank line keeps the next item easy to see.
-                if let last = lines.last, !last.isEmpty, noteEnds.contains(lines.count) { lines.append("") }
-                lines.append("\(indent)- \(clean(node.title))")
-                note(node, indent: indent + "  ")
-                if !node.note.isEmpty { noteEnds.insert(lines.count) }
-                bullets(node.children, level + 1)
-            }
-        }
+        var out = Lines(lines: [frontMatter.render(modified: modified), "", heading(1, root.title)])
         /// A group of siblings becomes headings only if one of them has topics under it —
         /// a list of one-liners reads better as bullets than as a stack of tiny headings.
         /// Tasks only work in Markdown as list items, so a group with a task is always bullets.
@@ -131,19 +112,55 @@ enum MarkdownCodec {
             if headingLevel <= deepestHeading, !nodes.contains(where: { $0.isDone != nil }),
                nodes.contains(where: { !$0.children.isEmpty }) {
                 for node in nodes {
-                    lines += ["", heading(headingLevel, node.title)]
-                    note(node, indent: "")
+                    out.lines += ["", heading(headingLevel, node.title)]
+                    out.note(node, indent: "")
                     section(node.children, headingLevel: headingLevel + 1)
                 }
             } else {
-                lines.append("")
-                bullets(nodes, 0)
+                out.lines.append("")
+                out.bullets(nodes, 0)
             }
         }
 
-        note(root, indent: "")
+        out.note(root, indent: "")
         section(root.children, headingLevel: 2)
-        return lines.joined(separator: "\n") + "\n"
+        return out.lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Topics as one nested list, for other apps. Lines between topics mean nothing there.
+    static func list(_ topics: [MindNode]) -> String {
+        func plain(_ n: MindNode) -> MindNode {
+            var parts = TitleParts(n.title)
+            parts.connections = []
+            parts.blockID = nil
+            return MindNode(title: parts.title, children: n.children.map(plain), note: n.note)
+        }
+        var out = Lines(lines: [])
+        out.bullets(topics.map(plain), 0)
+        return out.lines.joined(separator: "\n") + "\n"
+    }
+
+    private struct Lines {
+        var lines: [String]
+        var noteEnds: Set<Int> = []
+
+        /// A note is a paragraph of its own, indented to sit inside its list item.
+        mutating func note(_ node: MindNode, indent: String) {
+            let text = NoteText.save(node.note)
+            if !text.isEmpty { lines += [""] + text.map { $0.isEmpty ? "" : indent + $0 } }
+        }
+
+        mutating func bullets(_ nodes: [MindNode], _ level: Int) {
+            let indent = String(repeating: "  ", count: level)
+            for node in nodes {
+                // After a note, a blank line keeps the next item easy to see.
+                if let last = lines.last, !last.isEmpty, noteEnds.contains(lines.count) { lines.append("") }
+                lines.append("\(indent)- \(MarkdownCodec.clean(node.title))")
+                note(node, indent: indent + "  ")
+                if !node.note.isEmpty { noteEnds.insert(lines.count) }
+                bullets(node.children, level + 1)
+            }
+        }
     }
 
     /// A title ending in `#` gets a closing `#`, or Markdown would read its tail as decoration.

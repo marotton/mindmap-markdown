@@ -79,6 +79,14 @@ import XCTest
         XCTAssertEqual(drawn, 2)
     }
 
+    func testChartsWeWriteCanBeDrawn() async throws {
+        let map = MindNode(title: "Trip \"2\" (new)", children: [MindNode(title: "[x] a <b> #x; `c`", children: [MindNode(title: "[[Other|there]] & back")]), MindNode(title: "{x} : - y")])
+        let viewer = try await ready([MermaidMap.write(map)])
+        let drawn = try await viewer.draw(); XCTAssertEqual(drawn, 1)
+        let words = try await viewer.webView.callAsyncJavaScript("return document.querySelector('section > div').textContent", contentWorld: .defaultClient) as? String ?? ""
+        for part in ["Trip \"2\" (new)", "a <b> #x; ", "there & back", "{x} : - y"] { XCTAssertTrue(words.contains(part), words) }
+    }
+
     func testChartsCannotRunScriptsOrLoadAnything() async throws {
         let viewer = try await ready([
             "flowchart TD\nA[\"<img src=x onerror='document.title=1'><script>document.title=2</script>\"] --> B\nclick A \"https://example.com\"",

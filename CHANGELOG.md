@@ -45,6 +45,10 @@ Based on the original version 1.0.4.
 - **Print** (⌘P), on one page.
 - **Version history**, with previews. Restoring a version can be undone.
 - **Lines between topics** (⌥⌘C), with optional words. Saved as Obsidian block links.
+- **Copy, cut, paste and duplicate** topics. A pasted list, AI chat answer, Mermaid mind map or
+  flowchart becomes topics, and copied topics paste elsewhere as a Markdown list.
+- **Select several topics** with ⌘-click, ⇧-click or ⇧ and the arrow keys, and change them together.
+- **Find and replace** (⌘F and ⌥⌘F) in topics and notes.
 - **Move a branch to its own map**, leaving a link behind.
 - **Keep or discard AI changes.** What an AI app changes waits on the map until you decide.
 - **AI access** through MCP, off until you turn it on. AI apps can read, search, open, create and

@@ -29,6 +29,8 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Lines between topics.** Connect ideas on different branches, with words on the line if you like.
 - **Links.** `[[Another map]]` on a topic opens that map with a click.
 - **Focus.** Fade everything except the branch you're working on.
+- **Paste anything.** A list, an AI chat's answer or a Mermaid chart becomes topics.
+- **Find and replace** in topics and notes.
 - **Keyboard first.** Every command is in the command palette (**⌘K**).
 - **Eight themes.** Three of them follow your Mac's light or dark appearance.
 - **Safe with your other notes.** It only opens files marked as mind maps.
@@ -91,6 +93,11 @@ same name, so installing one replaces the other.
 | Read or write the topic's note | **⇧⌘N** |
 | Split a topic in two while renaming it | **⌥Return** at the split |
 | Merge a topic with the next one | **⌘J** |
+| Copy, cut or paste topics | **⌘C**, **⌘X** or **⌘V** |
+| Duplicate a topic | **⌘D** |
+| Select several topics | **⇧↑** or **⇧↓**, or **⌘A** for all |
+| Find | **⌘F**, then **⌘G** and **⇧⌘G** |
+| Find and replace | **⌥⌘F** |
 | Draw a line to another topic | **⌥⌘C**, then click the other topic |
 | Undo or redo | **⌘Z** or **⇧⌘Z** |
 
@@ -139,6 +146,7 @@ same name, so installing one replaces the other.
 | To do this | Do this |
 |---|---|
 | Rename a topic | Double-click it |
+| Select several topics | **⌘**-click each one, or **⇧**-click for everything in between |
 | Move a topic to another branch | Drag it onto the new parent |
 | Complete a task | Click its checkbox |
 | Open a linked map | Click the arrow icon on the topic |
@@ -197,6 +205,17 @@ it with a backslash in front so it stays part of the note.
 next to the current map first, then through the rest of your Obsidian vault, or the map's folder if
 it isn't in a vault. If there's no such map it offers to create one. `[[folder/name]]` works too. A link to an ordinary note
 opens it in Obsidian or shows it in the Finder.
+
+**Several topics at once.** With more than one selected, you can move, delete, copy or duplicate
+them, or make them tasks and mark them done.
+
+**Copy and paste.** Pasting adds topics under the selected one. Lists, headings, checkboxes and
+indented lines keep their levels, and other text becomes notes, so an AI chat's answer can go
+straight onto the map. A Mermaid mind map or flowchart becomes topics and lines. Copied topics paste
+into other apps as a Markdown list. The Map menu also copies the whole map as Markdown or Mermaid.
+
+**Find and replace.** Looks in topics and notes. Words inside a `[[link]]` are found but not
+replaced, because that would change where the link goes.
 
 **Move a branch to its own map.** Select it and choose **Map ▸ Move Branch to New Map…**. The branch
 goes into a new file, and the topic left behind links to it. Undo brings the branch back, but leaves
@@ -375,6 +394,8 @@ swift test               # run the tests (needs Xcode)
 | `Preferences.swift` | The Settings window and its General tab |
 | `Exporter.swift` | PNG, PDF, OPML and printing |
 | `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
+| `OutlineText.swift`, `TopicClipboard.swift` | Turns pasted lists and Mermaid into topics, and copies them |
+| `TextFinder.swift` | Find and replace |
 | `Connection.swift`, `BranchMover.swift` | Lines between topics, and moving a branch to its own map |
 | `MapEdit.swift`, `ReviewBar.swift` | Changes from AI apps that wait for you to keep or discard them |
 | `MapLibrary.swift` | Finds and searches the other maps |
