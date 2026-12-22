@@ -215,7 +215,8 @@ Colors, icons and pictures aren't brought over.
 **Print.** **⌘P** prints the map as you see it, on one page, in light colors.
 
 **Version history.** **Map ▸ Version History…** shows the versions your Mac has kept, with a preview
-and what has changed since. Restoring one can be undone. Versions stay on the Mac that made them.
+and what has changed since. Restoring one brings back its topics and notes, keeps the lines at the
+top of the file as they are now, and can be undone. Versions stay on the Mac that made them.
 
 ## The file format
 
