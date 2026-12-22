@@ -187,7 +187,8 @@ struct Review {
         var edit = new.edit
         /// The newest reason is the one that explains what's there now.
         func explain(_ list: inout [Suggestion], _ i: Int) { if !new.reason.isEmpty { list[i].reason = new.reason } }
-        for i in suggestions.indices.reversed() {
+        // Changes from different AI apps stay apart, so each hears about its own.
+        for i in suggestions.indices.reversed() where suggestions[i].client == new.client {
             switch (suggestions[i].edit, edit) {
             case (.add(var node, let parent, let before), _) where edit.needs.allSatisfy({ node.find($0) != nil }):
                 if edit == .delete(node.id) { suggestions.remove(at: i); return }

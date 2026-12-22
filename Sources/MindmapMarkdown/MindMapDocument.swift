@@ -86,7 +86,8 @@ final class MindMapDocument: ReferenceFileDocument {
         let own = review.suggestions.filter { $0.client == client }
         own.forEach { review.discard($0.id) }
         review.update(root)
-        note(replaced: true)
+        log.forget(Set(own.map(\.id)))
+        note()              // what another AI app built on them can't be made anymore
         return own.count
     }
 

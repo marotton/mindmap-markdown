@@ -221,6 +221,18 @@ import XCTest
         XCTAssertEqual(groups.map(\.client), ["C", "D"])
     }
 
+    func testTwoAIAppsStayApart() throws {
+        let doc = MindMapDocument(root: MindNode(title: "M", children: [MindNode(title: "A")])), a = doc.root.children[0].id, new = MindNode(title: "new")
+        doc.suggest([.edit(a, title: "one", note: nil, task: nil), .add(new, parent: a, before: nil)], client: "C"); doc.suggest([.edit(a, title: "two", note: nil, task: nil), .add(MindNode(title: "kid"), parent: new.id, before: nil)], client: "D")
+        XCTAssertEqual(doc.review.suggestions.map(\.client), ["C", "C", "D", "D"]); XCTAssertEqual(doc.review.draft.children[0].title, "two")
+        XCTAssertEqual(doc.withdraw("C"), 2)
+        XCTAssertEqual(doc.log.entries.map { "\($0.client) \($0.outcome.rawValue)" }, ["D waiting", "D no_longer_possible"]); XCTAssertEqual(doc.review.draft.children[0].title, "two")
+        // Keeping one that builds on the other app's change keeps that too, and says so to each.
+        doc.suggest([.add(new, parent: a, before: nil)], client: "C"); doc.suggest([.add(MindNode(title: "kid"), parent: new.id, before: nil)], client: "D")
+        doc.keep([doc.review.suggestions.last!.id], undo: nil)
+        XCTAssertEqual(doc.root.children[0].children[0].children.map(\.title), ["kid"]); XCTAssertEqual(doc.log.entries.suffix(2).map(\.outcome), [.kept, .kept])
+    }
+
     func testVersionHistoryNamesTheAI() {
         let store = folder.appendingPathComponent("log/ai.json"), log = AIChangeLog(store), f = url("Trip"), t = Date()
         log.record(f, client: "Claude", count: 2, date: t); log.record(f, client: "Claude", count: 1, date: t + 5); log.record(f, client: "Codex", count: 1, date: t + 6)

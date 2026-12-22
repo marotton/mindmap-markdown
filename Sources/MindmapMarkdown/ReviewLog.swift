@@ -27,6 +27,8 @@ final class ReviewLog {
         }
     }
 
+    func forget(_ ids: Set<UUID>) { entries.removeAll { ids.contains($0.id) } }
+
     /// Brings the list up to date with the suggestions on the map. One that's gone without a
     /// decision was either replaced by a newer one or can't be made anymore.
     func update(_ suggestions: [Suggestion], replaced: Bool, summary: (Suggestion) -> String) {
