@@ -54,6 +54,7 @@ final class MindMapDocument: ReferenceFileDocument {
         var next = root
         change(&next)
         next.tidyInbox(previous: root)
+        next.tidyConnections(previous: root)
         guard next != root else { return }
         replace(with: next, actionName: actionName, undo: undo)
     }

@@ -37,6 +37,7 @@ enum MapStore {
                 var map = before.root
                 try change(&map)
                 map.tidyInbox(previous: before.root)
+                map.tidyConnections(previous: before.root)
                 try Data(MarkdownCodec.serialize(map, frontMatter: before.frontMatter).utf8).write(to: url, options: .atomic)
                 return map
             }

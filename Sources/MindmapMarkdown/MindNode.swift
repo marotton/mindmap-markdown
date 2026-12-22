@@ -110,10 +110,23 @@ struct MindNode: Identifiable, Equatable {
         guard let p = indexPath(of: target), let last = p.last else { return }
         let parent = Array(p.dropLast())
         guard self[path: parent].children.indices.contains(last + 1) else { return }
-        let next = self[path: parent].children.remove(at: last + 1)
+        var next = self[path: parent].children.remove(at: last + 1)
         var node = self[path: p]
         let states = [node.isDone, next.isDone].compactMap { $0 }
-        node.title = [node.label, next.label].filter { !$0.isEmpty }.joined(separator: " ")
+        var parts = TitleParts(node.title), other = TitleParts(next.title)
+        // Lines to the second topic lead to the joined one from now on.
+        if let id = other.blockID, let kept = parts.blockID {
+            redirectConnections(from: id, to: kept)
+            node = self[path: p]
+            node.redirectConnections(from: id, to: kept)
+            for i in next.children.indices { next.children[i].redirectConnections(from: id, to: kept) }
+            parts = TitleParts(node.title)
+        }
+        parts.words = [parts.words, other.words].filter { !$0.isEmpty }.joined(separator: " ")
+        parts.blockID = parts.blockID ?? other.blockID
+        other.connections.removeAll { c in c.target == parts.blockID || parts.connections.contains { $0.target == c.target } }
+        parts.connections = parts.connections.filter { $0.target != parts.blockID && $0.target != other.blockID } + other.connections
+        node.title = parts.title
         node.setDone(states.isEmpty ? nil : !states.contains(false))
         node.note = [node.note, next.note].filter { !$0.isEmpty }.joined(separator: "\n\n")
         node.children += next.children

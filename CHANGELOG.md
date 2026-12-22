@@ -44,6 +44,8 @@ Based on the original version 1.0.4.
   leaving the app you're in. The shortcut can be changed or turned off in Settings.
 - **Print** (⌘P), on one page.
 - **Version history**, with previews. Restoring a version can be undone.
+- **Lines between topics** (⌥⌘C), with optional words. Saved as Obsidian block links.
+- **Move a branch to its own map**, leaving a link behind.
 - **AI access** through MCP, off until you turn it on. AI apps can read, search, open, create and
   change maps, with a checkbox for each. Deleting is off at first, and asks you when it's on.
   Works with the 2026-07-28 version of MCP and older ones, and as a command.

@@ -26,6 +26,7 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Four views.** Two-sided, right, top-down and outline.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
+- **Lines between topics.** Connect ideas on different branches, with words on the line if you like.
 - **Links.** `[[Another map]]` on a topic opens that map with a click.
 - **Focus.** Fade everything except the branch you're working on.
 - **Keyboard first.** Every command is in the command palette (**⌘K**).
@@ -90,6 +91,7 @@ same name, so installing one replaces the other.
 | Read or write the topic's note | **⇧⌘N** |
 | Split a topic in two while renaming it | **⌥Return** at the split |
 | Merge a topic with the next one | **⌘J** |
+| Draw a line to another topic | **⌥⌘C**, then click the other topic |
 | Undo or redo | **⌘Z** or **⇧⌘Z** |
 
 ### Brain dump
@@ -195,6 +197,15 @@ it with a backslash in front so it stays part of the note.
 next to the current map first, then through the rest of your Obsidian vault, or the map's folder if
 it isn't in a vault. If there's no such map it offers to create one. `[[folder/name]]` works too. A link to an ordinary note
 opens it in Obsidian or shows it in the Finder.
+
+**Move a branch to its own map.** Select it and choose **Map ▸ Move Branch to New Map…**. The branch
+goes into a new file, and the topic left behind links to it. Undo brings the branch back, but leaves
+the new file.
+
+**Lines between topics.** Press **⌥⌘C** and click another topic. The Map menu can put words on a
+line or remove it. A line is saved as an Obsidian block link: the topic it points to ends in an ID
+such as `^k3f9ab`, and the one it starts from ends in `[[#^k3f9ab]]`. The app hides both. In
+Obsidian the link works when it points to a bullet, but not to a heading.
 
 **Search.** **⌘K** also looks at topics and notes in your other maps, in the same vault or folder.
 Files that iCloud hasn't downloaded are left out.
@@ -358,6 +369,7 @@ swift test               # run the tests (needs Xcode)
 | `Preferences.swift` | The Settings window and its General tab |
 | `Exporter.swift` | PNG, PDF, OPML and printing |
 | `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
+| `Connection.swift`, `BranchMover.swift` | Lines between topics, and moving a branch to its own map |
 | `MapLibrary.swift` | Finds and searches the other maps |
 | `MapImporter.swift` | Reads OPML and FreeMind |
 | `Capture.swift` | Adding a thought from any app |

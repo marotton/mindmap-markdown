@@ -91,7 +91,7 @@ final class NoteTests: XCTestCase {
 
     func testAnyMapReopensExactly() {
         var rng = Seeded(state: 7)
-        let bits = ["a", "- b", "#", "# c", "1. d", "[ ] e", "---", "```", "| f |", "> g", "\\", "\\- h", "C#", "===", "<!-- i -->", "* * *", "é 🍜", "[[j]]", "#k", "1\\. l", "~~~", "+"]
+        let bits = ["a", "- b", "#", "# c", "1. d", "[ ] e", "---", "```", "| f |", "> g", "\\", "\\- h", "C#", "===", "<!-- i -->", "* * *", "é 🍜", "[[j]]", "#k", "1\\. l", "~~~", "+", "^abcd1", "[[#^abcd1]]", "[[#^zz99|why]]", "x ^2"]
         func text(_ max: Int) -> String { (0..<Int.random(in: 1...max, using: &rng)).map { _ in bits.randomElement(using: &rng)! }.joined(separator: " ") }
         func note() -> String {
             guard Int.random(in: 0..<2, using: &rng) == 0 else { return "" }

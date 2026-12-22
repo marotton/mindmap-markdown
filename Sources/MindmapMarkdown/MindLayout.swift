@@ -83,6 +83,9 @@ struct LaidOutNode: Identifiable {
 struct MindLayout {
     private(set) var nodes: [LaidOutNode] = []
     private(set) var size: CGSize = .zero
+    /// Lines between topics. Inside a folded branch, they lead to the topic that hides it.
+    private(set) var lines: [Line] = []
+    struct Line: Equatable { let from, to: UUID; let label: String }
     let style: LayoutStyle
     let maxTextWidth: CGFloat
     private var index: [UUID: Int] = [:]
@@ -244,6 +247,20 @@ struct MindLayout {
         nodes = out
         size = CGSize(width: bounds.width + Self.padding * 2, height: bounds.height + Self.padding * 2)
         index = Dictionary(uniqueKeysWithValues: out.enumerated().map { ($1.id, $0) })
+
+        let ids = root.blockIDs
+        guard !ids.isEmpty else { return }
+        var visible: [UUID: UUID] = [:], found: [(UUID, Connection)] = []
+        func visit(_ n: MindNode, _ hiddenBy: UUID?) {
+            visible[n.id] = hiddenBy ?? n.id
+            found += n.connections.map { (n.id, $0) }
+            n.children.forEach { visit($0, hiddenBy ?? (n.collapsed ? n.id : nil)) }
+        }
+        visit(root, nil)
+        for (from, c) in found {
+            guard let to = ids[c.target], let a = visible[from], let b = visible[to], a != b else { continue }
+            lines.append(Line(from: a, to: b, label: c.label))
+        }
     }
 }
 

@@ -41,6 +41,18 @@ struct MapLink: Equatable {
         }
     }
 
+    /// The shortest link from one map that leads to another: its name, or its path in the
+    /// library when the name leads somewhere else. `nil` if no link can reach it.
+    static func target(for file: URL, from map: URL, library: URL, in files: [URL]) -> String? {
+        let name = file.deletingPathExtension().lastPathComponent
+        let wanted = file.resolvingSymlinksInPath().standardizedFileURL.path, root = library.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        var options = [name]
+        if wanted.hasPrefix(root) { options.append(String(wanted.dropFirst(root.count).dropLast(3))) }
+        return options.first { option in
+            find(in: "[[\(option)]]").first?.resolve(from: map, in: files)?.resolvingSymlinksInPath().standardizedFileURL.path == wanted
+        }
+    }
+
     /// Where to create the map a link asks for, so that the link then finds it: next to the
     /// current map, or for `[[folder/name]]` in that folder of the library. `nil` if the name
     /// can't be a file name.
