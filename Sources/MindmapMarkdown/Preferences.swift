@@ -34,6 +34,9 @@ struct SettingsView: View {
     @AppStorage("startWithBrainDump") private var startWithBrainDump = true
     @AppStorage("autoHideToolbar") private var autoHideToolbar = true
     @AppStorage("showHints") private var showHints = true
+    @AppStorage(Capture.fileKey) private var captureFile = ""
+    @AppStorage(Capture.hotKeyKey) private var captureKey = CaptureHotKey.Choice.space
+    @ObservedObject private var hotKey = CaptureHotKey.shared
 
     var body: some View {
         Form {
@@ -52,6 +55,23 @@ struct SettingsView: View {
                 }
             } header: {
                 Text("Protect other notes")
+            }
+            Section {
+                Picker("Shortcut", selection: $captureKey) { ForEach(CaptureHotKey.Choice.allCases) { Text($0.label).tag($0) } }
+                    .onChange(of: captureKey) { _, _ in hotKey.update() }
+                if hotKey.isTaken {
+                    Label("Another app uses this shortcut. Choose a different one.", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                LabeledContent("Goes to") {
+                    Text(captureFile.isEmpty ? "No map chosen" : URL(fileURLWithPath: captureFile).lastPathComponent)
+                        .help(captureFile)
+                }
+                CaptureMapButtons()
+            } header: {
+                Text("Capture from anywhere")
+            } footer: {
+                Text("Works in any app while Mindmap Markdown is open.")
             }
             Section("Files and window") {
                 Toggle("Rename the file when the central topic changes", isOn: $nameFileAfterRoot)

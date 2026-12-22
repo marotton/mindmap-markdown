@@ -55,7 +55,7 @@ struct ContentView: View {
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
-        .focusedSceneValue(\.mapCommands, MapCommands(list: commands, openPalette: openPalette))
+        .focusedSceneValue(\.mapCommands, MapCommands(list: commands, print: printMap, openPalette: openPalette))
         .toolbar { toolbar }
         .inspector(isPresented: Binding(get: { ui.side != nil }, set: { if !$0 { closeSide() } })) {
             Group {
@@ -67,6 +67,14 @@ struct ContentView: View {
                 }
             }
             .inspectorColumnWidth(min: 240, ideal: 320, max: 560)
+        }
+        .sheet(isPresented: Binding(get: { ui.versions != nil }, set: { if !$0 { ui.versions = nil } })) {
+            HistoryView(versions: ui.versions ?? [], name: root.title, current: root, theme: theme, style: style,
+                        restore: { map in
+                            ui.versions = nil
+                            document.replace(with: map, actionName: "Restore Version", undo: undoManager)
+                            ui.selection = map.id
+                        }, close: { ui.versions = nil })
         }
         .onChange(of: ui.selection) { _, _ in loadNote() }
         // An undo or any other change to the note replaces the draft. Storing the draft itself
@@ -81,6 +89,7 @@ struct ContentView: View {
             if let window {
                 ui.chrome.enabled = autoHideToolbar
                 ui.chrome.attach(to: window)
+                OpenMaps.register(document, window)
             }
             let isNew = NSDocumentController.shared.document(for: window ?? NSWindow())?.fileURL == nil
             if nameFileAfterRoot, isNew {
@@ -549,6 +558,11 @@ struct ContentView: View {
         for t in ThemeLibrary.all where t.id != themeID {
             list.append(MapCommand(title: "Theme: \(t.name)", group: .filter) { themeID = t.id })
         }
+        list.append(MapCommand(title: "Version History…", group: .history, enabled: fileURL != nil) {
+            commitNote()
+            if let file = fileURL { ui.versions = MapVersion.all(of: file) }
+        })
+        list.append(MapCommand(title: "Print…", group: .print, key: key("p"), run: printMap))
         for f in Exporter.Format.allCases {
             list.append(MapCommand(title: "Export as \(f.label)…", group: .export) { export(f) })
         }
@@ -701,6 +715,18 @@ struct ContentView: View {
         ui.zoom = clampZoom(min((ui.viewport.width - 20) / size.width, (ui.viewport.height - 20) / size.height, 1.5))
     }
 
+    private func printMap() {
+        commitNote()
+        guard let page = Exporter.printout(root.arranged, style: style, themeID: themeID),
+              let job = Exporter.printOperation(page) else {
+            NSLog("Mindmap Markdown: couldn't prepare the map for printing")
+            NSSound.beep()
+            return
+        }
+        job.jobTitle = root.shown
+        if let window = ui.window { job.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil) } else { job.run() }
+    }
+
     private func export(_ format: Exporter.Format) {
         guard let data = Exporter.data(format, document: root, layout: currentLayout(), theme: theme) else {
             NSLog("Mindmap Markdown: couldn't export as \(format.rawValue)")
@@ -847,6 +873,8 @@ final class EditorUIState: ObservableObject {
     enum Side { case note, source }
     @Published var side: Side?
     @Published var noteDraft = ""
+    /// Earlier versions, while the history window is open.
+    @Published var versions: [MapVersion]?
     @Published var noteFocus = 0
     var noteTopic: UUID?
     /// Runs while typed text is waiting to be stored.

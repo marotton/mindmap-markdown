@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// once launch settles, close it if a real file is open and it's untouched.
     func applicationDidFinishLaunching(_ notification: Notification) {
         (UserDefaults.standard.string(forKey: "appearance").flatMap(Appearance.init) ?? .system).apply()
+        CaptureHotKey.shared.update()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             let docs = NSDocumentController.shared.documents
             guard docs.contains(where: { $0.fileURL != nil }) else { return }
