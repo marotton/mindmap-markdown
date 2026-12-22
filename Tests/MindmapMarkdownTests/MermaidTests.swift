@@ -52,6 +52,8 @@ import XCTest
         XCTAssertEqual(count("1. item\n\n" + indented("    ")), 1)
         XCTAssertEqual(count("- a\n  - b\n    - c\n\n" + indented("      ")), 1)
         XCTAssertEqual(count("- item\n\n" + indented("\t")), 1)
+        XCTAssertEqual(count("-\titem\n\n" + indented("      ")), 1, "a tab after the marker")
+        XCTAssertEqual(count("-\titem\n\n" + indented("        ")), 0)
         // A chart after an example is still found.
         XCTAssertEqual(count(indented("    ") + "\n\n" + indented("")), 1)
     }

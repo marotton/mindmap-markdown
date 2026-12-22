@@ -23,7 +23,7 @@ struct MermaidChart: Equatable {
             // Charts inside a quote or callout have "> " in front of every line.
             let bare = line.replacingOccurrences(of: #"^[ \t]*(>[ ]?)+"#, with: "", options: .regularExpression)
             let trimmed = bare.trimmingCharacters(in: .whitespaces)
-            let indent = width(bare)
+            let indent = columns(bare.prefix { $0 == " " || $0 == "\t" })
             if fence == nil, !trimmed.isEmpty { items.removeAll { $0 > indent } }
             let mark = trimmed.first
             let count = mark == "`" || mark == "~" ? trimmed.prefix { $0 == mark }.count : 0
@@ -43,19 +43,16 @@ struct MermaidChart: Equatable {
             } else if trimmed.range(of: #"^#{1,6}\s"#, options: .regularExpression) != nil {
                 heading = trimmed.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
             } else if let marker = trimmed.range(of: #"^([-*+]|\d{1,9}[.)])[ \t]+(?=\S)"#, options: .regularExpression) {
-                items.append(indent + trimmed.distance(from: marker.lowerBound, to: marker.upperBound))
+                let space = bare.prefix { $0 == " " || $0 == "\t" }.count
+                items.append(columns(bare.prefix(space + trimmed.distance(from: marker.lowerBound, to: marker.upperBound))))
             }
         }
         return charts
     }
 
-    /// Columns of space before the text, with tabs going to the next multiple of four.
-    private static func width(_ line: String) -> Int {
-        var n = 0
-        for c in line {
-            if c == " " { n += 1 } else if c == "\t" { n += 4 - n % 4 } else { break }
-        }
-        return n
+    /// How many columns the start of a line takes up. A tab goes to the next multiple of four.
+    private static func columns(_ start: Substring) -> Int {
+        start.reduce(0) { $0 + ($1 == "\t" ? 4 - $0 % 4 : 1) }
     }
 
     /// Removes the indent of a block that sits inside a list.
