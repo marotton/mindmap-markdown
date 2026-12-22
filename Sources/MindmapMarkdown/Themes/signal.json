@@ -1,0 +1,79 @@
+{
+  "formatVersion": 1,
+  "id": "signal",
+  "name": "Signal",
+  "order": 0,
+  "type": {
+    "root": {
+      "family": "Avenir Next",
+      "size": 20,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "Avenir Next",
+      "size": 16,
+      "weight": "semibold"
+    },
+    "topic": {
+      "family": "Avenir Next",
+      "size": 14.5,
+      "weight": "medium"
+    }
+  },
+  "corners": {
+    "root": 10,
+    "branch": 9,
+    "topic": 6
+  },
+  "lines": {
+    "shape": "curve",
+    "root": 3.5,
+    "branch": 3.5,
+    "topic": 2,
+    "deep": 2
+  },
+  "branchStyle": "solid",
+  "topicStyle": "plain",
+  "light": {
+    "background": [
+      "#FAFAF8"
+    ],
+    "root": [
+      "#1B1C21"
+    ],
+    "rootText": "#FAFAF8",
+    "branches": [
+      "#1F4FD1",
+      "#B93815",
+      "#0B6F67",
+      "#855600",
+      "#8A2F74"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#1B1C21",
+    "muted": "#5F616A",
+    "accent": "#1B1C21",
+    "line": "#D8D8D2"
+  },
+  "dark": {
+    "background": [
+      "#191A1F"
+    ],
+    "root": [
+      "#F1F1EE"
+    ],
+    "rootText": "#191A1F",
+    "branches": [
+      "#8CAEFF",
+      "#FF9A78",
+      "#5FD0C4",
+      "#F3C04F",
+      "#EB9ED6"
+    ],
+    "branchText": "#12141B",
+    "text": "#F1F1EE",
+    "muted": "#A5A7B0",
+    "accent": "#F1F1EE",
+    "line": "#383A42"
+  }
+}

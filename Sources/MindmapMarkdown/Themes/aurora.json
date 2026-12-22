@@ -1,0 +1,62 @@
+{
+  "formatVersion": 1,
+  "id": "aurora",
+  "name": "Aurora",
+  "order": 10,
+  "type": {
+    "root": {
+      "family": "system",
+      "size": 22,
+      "weight": "bold"
+    },
+    "branch": {
+      "family": "system",
+      "size": 16,
+      "weight": "semibold"
+    },
+    "topic": {
+      "family": "system",
+      "size": 14,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 26,
+    "branch": 12,
+    "topic": 6
+  },
+  "lines": {
+    "shape": "curve",
+    "root": 8,
+    "branch": 3.5,
+    "topic": 2.2,
+    "deep": 1.6
+  },
+  "branchStyle": "gradient",
+  "topicStyle": "underline",
+  "light": {
+    "background": [
+      "#F8F9FE",
+      "#ECEFFA"
+    ],
+    "root": [
+      "#6D5DFC",
+      "#B04BF2"
+    ],
+    "rootText": "#FFFFFF",
+    "branches": [
+      "#F25F5C",
+      "#F79F1F",
+      "#2EC4B6",
+      "#3A86FF",
+      "#8338EC",
+      "#FF4D8D",
+      "#06A77D"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#2B2D42",
+    "muted": "#5F6178",
+    "accent": "#6D5DFC",
+    "line": "#D5D9EA"
+  }
+}
