@@ -12,6 +12,11 @@ struct NodeStyle: Equatable {
     }
 
     static let maxTextWidth: CGFloat = 240
+    static let checkbox: CGFloat = 14
+    static let gap: CGFloat = 8
+
+    /// Small type for "2/5" on a branch with tasks.
+    var progressFont: NSFont { .monospacedDigitSystemFont(ofSize: max(10, file.type.topic.size - 2), weight: .semibold) }
 
     func font(_ depth: Int) -> NSFont { fonts[min(depth, 2)] }
 
@@ -54,7 +59,9 @@ struct NodeStyle: Equatable {
 
 struct LaidOutNode: Identifiable {
     let id: UUID
-    let title: String
+    let label: String
+    let isDone: Bool?          // nil = not a task
+    let progress: String?      // "2/5" when there are tasks below
     let depth: Int
     let side: CGFloat          // +1 right, -1 left, 0 root
     var frame: CGRect
@@ -74,24 +81,61 @@ struct LaidOutNode: Identifiable {
 struct MindLayout {
     private(set) var nodes: [LaidOutNode] = []
     private(set) var size: CGSize = .zero
+    let style: LayoutStyle
+    let maxTextWidth: CGFloat
     private var index: [UUID: Int] = [:]
 
     subscript(id: UUID?) -> LaidOutNode? { id.flatMap { index[$0] }.map { nodes[$0] } }
 
     static let padding: CGFloat = 140
+    static let indent: CGFloat = 28
+
+    enum Direction { case up, down, left, right }
+
+    /// Where an arrow key goes in the top-down and outline views, which are read like a list.
+    func neighbor(of id: UUID, _ direction: Direction) -> UUID? {
+        guard let i = index[id] else { return nil }
+        let cur = nodes[i]
+        switch direction {
+        case .down where style == .topDown && cur.depth > 0, .up where style == .topDown && cur.depth > 0:
+            let j = direction == .down ? i + 1 : i - 1
+            guard nodes.indices.contains(j) else { return nil }
+            if direction == .up && cur.depth == 1 { return cur.parent }
+            return nodes[j].branch == cur.branch ? nodes[j].id : nil
+        case .down: return nodes.indices.contains(i + 1) ? nodes[i + 1].id : nil
+        case .up: return i > 0 ? nodes[i - 1].id : nil
+        case .left, .right:
+            if style == .topDown && cur.depth == 1 {
+                let columns = nodes.filter { $0.depth == 1 }
+                guard let c = columns.firstIndex(where: { $0.id == id }) else { return nil }
+                let next = direction == .left ? c - 1 : c + 1
+                return columns.indices.contains(next) ? columns[next].id : nil
+            }
+            return direction == .left ? cur.parent : nodes.first { $0.parent == id }?.id
+        }
+    }
 
     init(root: MindNode, style: LayoutStyle, look: NodeStyle) {
+        self.style = style
+        let maxTextWidth = style == .outline ? 520 : NodeStyle.maxTextWidth
+        self.maxTextWidth = maxTextWidth
         var heights: [UUID: CGFloat] = [:]
         var sizes: [UUID: (box: CGSize, text: CGSize)] = [:]
 
         func measure(_ n: MindNode, _ depth: Int) -> (box: CGSize, text: CGSize) {
             if let s = sizes[n.id] { return s }
-            let t = TextMeasure.size(n.title, font: look.font(depth))
+            let t = TextMeasure.size(n.label, font: look.font(depth), maxWidth: maxTextWidth)
             let p = look.padding(depth)
-            let box = CGSize(width: max(t.width + p.width * 2, depth == 0 ? 120 : 44),
+            let extras = (n.isDone == nil ? 0 : NodeStyle.checkbox + NodeStyle.gap)
+                + (progress(n, depth).map { TextMeasure.size($0, font: look.progressFont).width + NodeStyle.gap } ?? 0)
+            let box = CGSize(width: max(t.width + extras + p.width * 2, depth == 0 ? 120 : 44),
                              height: t.height + p.height * 2)
             sizes[n.id] = (box, t)
             return (box, t)
+        }
+        func progress(_ n: MindNode, _ depth: Int) -> String? {
+            let p = n.progress
+            return depth > 0 && p.total > 0 ? "\(p.done)/\(p.total)" : nil
         }
         func vGap(_ childDepth: Int) -> CGFloat { childDepth == 1 ? 26 : childDepth == 2 ? 10 : 6 }
         func hGap(_ parentDepth: Int) -> CGFloat { parentDepth == 0 ? 70 : parentDepth == 1 ? 44 : 32 }
@@ -110,18 +154,22 @@ struct MindLayout {
         }
 
         var out: [LaidOutNode] = []
+        func add(_ n: MindNode, depth: Int, side: CGFloat, x: CGFloat, y: CGFloat, branch: Int, parent: UUID?) {
+            let m = measure(n, depth)
+            out.append(LaidOutNode(id: n.id, label: n.label, isDone: n.isDone, progress: progress(n, depth),
+                                   depth: depth, side: side,
+                                   frame: CGRect(origin: CGPoint(x: x, y: y), size: m.box),
+                                   textSize: m.text, branch: branch, parent: parent,
+                                   childCount: n.children.count,
+                                   hiddenCount: n.collapsed ? n.descendantCount : 0,
+                                   underlined: !style.isColumns && look.isUnderlined(depth)))
+        }
         func place(_ n: MindNode, depth: Int, side: CGFloat, nearX: CGFloat, top: CGFloat,
                    branch: Int, parent: UUID) {
             let m = measure(n, depth)
             let centerY = top + subtreeHeight(n, depth) / 2
             let x = side > 0 ? nearX : nearX - m.box.width
-            out.append(LaidOutNode(id: n.id, title: n.title, depth: depth, side: side,
-                                   frame: CGRect(x: x, y: centerY - m.box.height / 2,
-                                                 width: m.box.width, height: m.box.height),
-                                   textSize: m.text, branch: branch, parent: parent,
-                                   childCount: n.children.count,
-                                   hiddenCount: n.collapsed ? n.descendantCount : 0,
-                                   underlined: look.isUnderlined(depth)))
+            add(n, depth: depth, side: side, x: x, y: centerY - m.box.height / 2, branch: branch, parent: parent)
             let kids = visibleChildren(n)
             placeGroup(kids, depth: depth + 1, side: side,
                        nearX: nearX + side * (m.box.width + hGap(depth)),
@@ -140,12 +188,19 @@ struct MindLayout {
 
         // Root at the origin.
         let rm = measure(root, 0)
-        out.append(LaidOutNode(id: root.id, title: root.title, depth: 0, side: 0,
-                               frame: CGRect(x: -rm.box.width / 2, y: -rm.box.height / 2,
-                                             width: rm.box.width, height: rm.box.height),
-                               textSize: rm.text, branch: -1, parent: nil,
-                               childCount: root.children.count,
-                               hiddenCount: root.collapsed ? root.descendantCount : 0, underlined: false))
+        add(root, depth: 0, side: 0, x: -rm.box.width / 2, y: -rm.box.height / 2, branch: -1, parent: nil)
+
+        /// Lists a topic and everything under it, one per row. Returns the bottom right corner.
+        func list(_ n: MindNode, depth: Int, x: CGFloat, y: CGFloat, branch: Int, parent: UUID) -> CGPoint {
+            let box = measure(n, depth).box
+            add(n, depth: depth, side: 1, x: x, y: y, branch: branch, parent: parent)
+            var end = CGPoint(x: x + box.width, y: y + box.height)
+            for child in visibleChildren(n) {
+                let e = list(child, depth: depth + 1, x: x + Self.indent, y: end.y + 7, branch: branch, parent: n.id)
+                end = CGPoint(x: max(end.x, e.x), y: e.y)
+            }
+            return end
+        }
 
         // Split first-level branches: fill the right side until it carries half the weight.
         let kids = visibleChildren(root)
@@ -157,11 +212,26 @@ struct MindLayout {
         }
         let branchIndex = Dictionary(uniqueKeysWithValues: root.children.enumerated().map { ($1.id, $0) })
         let gap = hGap(0)
+        if style == .outline {
+            var y = rm.box.height / 2 + 16
+            for k in kids {
+                y = list(k, depth: 1, x: -rm.box.width / 2 + Self.indent, y: y,
+                         branch: branchIndex[k.id] ?? 0, parent: root.id).y + 16
+            }
+        } else if style == .topDown {
+            var x: CGFloat = 0
+            for k in kids {
+                x = list(k, depth: 1, x: x, y: rm.box.height / 2 + 56,
+                         branch: branchIndex[k.id] ?? 0, parent: root.id).x + 40
+            }
+            if !kids.isEmpty { out[0].frame.origin.x = (x - 40 - rm.box.width) / 2 }
+        } else {
         placeGroup(right, depth: 1, side: 1, nearX: rm.box.width / 2 + gap, centerY: 0,
                    branch: { branchIndex[$0.id] ?? 0 }, parent: root.id)
         // Left side runs bottom-to-top so reading order goes clockwise around the root.
         placeGroup(left.reversed(), depth: 1, side: -1, nearX: -rm.box.width / 2 - gap, centerY: 0,
                    branch: { branchIndex[$0.id] ?? 0 }, parent: root.id)
+        }
 
         // Shift everything into positive canvas coordinates.
         let bounds = out.reduce(CGRect.null) { $0.union($1.frame) }
