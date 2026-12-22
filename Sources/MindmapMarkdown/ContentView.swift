@@ -42,6 +42,7 @@ struct ContentView: View {
         var sets: [Set<UUID>] = []
         if ui.focusMode, let id = ui.selection { sets.append(shown.focusSet(on: id)) }
         if let tag = ui.tag { sets.append(shown.topics(tagged: tag)) }
+        if ui.find != nil, !found.isEmpty { sets.append(shown.withParents(Set(found.map(\.topic)))) }
         guard let first = sets.first else { return nil }
         return sets.dropFirst().reduce(first) { $0.intersection($1) }
     }
@@ -62,6 +63,7 @@ struct ContentView: View {
         }
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .overlay(alignment: .topTrailing) { if ui.find != nil, !ui.showPalette { findBar.padding(.top, 14).padding(.trailing, 18) } }
         .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
         .focusedSceneValue(\.mapCommands, MapCommands(list: commands, print: printMap, openPalette: openPalette))
         .toolbar { toolbar }
@@ -84,7 +86,9 @@ struct ContentView: View {
                             ui.selection = map.id
                         }, close: { ui.versions = nil })
         }
-        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil; if !ui.marked.isEmpty { ui.marked = [] }
+        .onChange(of: ui.selection) { _, _ in loadNote(); ui.foundThought = nil
+            if ui.keepsExtra { ui.keepsExtra = false } else if !ui.extra.isEmpty { ui.extra = [] }
+            if !ui.marked.isEmpty { ui.marked = [] }
             if let id = ui.selection, let s = document.review.about(id) { ui.reviewing = s.id }
         }
         .onChange(of: ui.revealRequest) { _, id in
@@ -195,6 +199,10 @@ struct ContentView: View {
         .onKeyPress(phases: .down, action: handleKey)
         // SwiftUI's Edit ▸ Delete menu item owns the ⌫ key, so it never reaches onKeyPress.
         .onDeleteCommand { if ui.editing == nil { deleteSelected() } }
+        .onCommand(#selector(NSText.copy(_:))) { copyTopics() }
+        .onCommand(#selector(NSText.cut(_:))) { cutTopics() }
+        .onCommand(#selector(NSText.paste(_:))) { pasteTopics() }
+        .onCommand(#selector(NSResponder.selectAll(_:))) { selectAll() }
         .simultaneousGesture(
             MagnifyGesture()
                 .onChanged { value in
@@ -211,7 +219,7 @@ struct ContentView: View {
 
     private func mapStack(_ layout: MindLayout) -> some View {
         ZStack(alignment: .topLeading) {
-            MapCanvas(layout: layout, theme: theme, selection: ui.selection, editing: ui.editing,
+            MapCanvas(layout: layout, theme: theme, selection: ui.selection, alsoSelected: ui.extra, editing: ui.editing,
                       dropTarget: ui.dropTarget, drag: ui.drag, actions: actions(layout), bright: bright,
                       marks: document.review.marks.merging(ui.marked.map { ($0, .changed) }) { a, _ in a })
             if let id = ui.editing, let node = layout[id] {
@@ -293,7 +301,7 @@ struct ContentView: View {
     private func actions(_ layout: MindLayout) -> MapActions {
         MapActions(
             select: { id in
-                if ui.connectFrom != nil { connect(to: id) } else { ui.selection = id }
+                if ui.connectFrom != nil { connect(to: id) } else { pick(id, NSEvent.modifierFlags, in: layout) }
                 canvasFocused = true
             },
             edit: { id in startEditing(id) },
@@ -307,8 +315,11 @@ struct ContentView: View {
             },
             dragEnded: { id, location in
                 if let target = dropCandidate(at: location, dragging: id, layout: layout) {
-                    own(id, target)
-                    document.apply("Move Topic", undo: undoManager) { _ = $0.reparent(id, under: target) }
+                    let ids = picked.contains(id) ? picked : [id]
+                    document.adopt(ids + [target], undo: undoManager)
+                    document.apply(ids.count == 1 ? "Move Topic" : "Move Topics", undo: undoManager) { map in
+                        ids.forEach { _ = map.reparent($0, under: target) }
+                    }
                 }
                 ui.drag = nil
                 ui.dropTarget = nil
@@ -405,6 +416,7 @@ struct ContentView: View {
     }
 
     private func deleteSelected() {
+        if picked.count > 1 { removePicked("Delete Topics"); return }
         guard let id = ui.selection, id != root.id else { NSSound.beep(); return }
         // Deleting a topic that's only suggested means not wanting it.
         if root.find(id) == nil, let s = document.review.about(id) {
@@ -425,6 +437,182 @@ struct ContentView: View {
         guard let id = ui.selection else { return }
         own(id)
         document.apply("Move Topic", undo: undoManager) { $0.move(id, by: offset) }
+    }
+
+    // MARK: Several topics at once
+
+    /// The selected topics, without the center or any that are under another one.
+    private var picked: [UUID] {
+        guard let id = ui.selection else { return [] }
+        return shown.children.flatMap { $0.tops(of: ui.extra.union([id])) }.map(\.id)
+    }
+
+    /// ⌘-click adds or removes one topic, and ⇧-click adds everything in between.
+    private func pick(_ id: UUID, _ keys: NSEvent.ModifierFlags, in layout: MindLayout) {
+        guard let current = ui.selection, keys.contains(.command) || keys.contains(.shift) else {
+            ui.extra = []
+            ui.selection = id
+            return
+        }
+        if keys.contains(.shift) {
+            let order = layout[current]?.parent == layout[id]?.parent ? layout.nodes.filter { $0.parent == layout[id]?.parent } : layout.nodes
+            guard let a = order.firstIndex(where: { $0.id == current }), let b = order.firstIndex(where: { $0.id == id }) else { return }
+            select(id, with: ui.extra.union(order[min(a, b)...max(a, b)].map(\.id)))
+        } else if id == current {
+            if let other = ui.extra.first { select(other, with: ui.extra) }
+        } else if ui.extra.contains(id) {
+            ui.extra.remove(id)
+        } else {
+            select(id, with: ui.extra.union([current]))
+        }
+    }
+
+    private func select(_ id: UUID, with others: Set<UUID>) {
+        ui.keepsExtra = ui.selection != id
+        ui.extra = others.subtracting([id])
+        ui.selection = id
+    }
+
+    /// ⇧ with an arrow key takes along the topic it leaves, or lets go of it on the way back.
+    private func extend(_ move: () -> Void) {
+        guard let old = ui.selection else { move(); return }
+        let others = ui.extra
+        move()
+        guard let new = ui.selection, new != old else { return }
+        let set = others.contains(new) ? others : others.union([old])
+        ui.selection = old
+        select(new, with: set)
+    }
+
+    private func selectAll() {
+        guard ui.editing == nil else { return }
+        let ids = currentLayout().nodes.map(\.id).filter { $0 != root.id }
+        guard let first = ids.first else { return }
+        select(ui.selection.flatMap { ids.contains($0) ? $0 : nil } ?? first, with: Set(ids))
+    }
+
+    private func removePicked(_ name: String) {
+        let ids = picked
+        // Deleting a topic that's only suggested means not wanting it.
+        for id in ids where root.find(id) == nil {
+            if let s = document.review.about(id), s.edit.topic == id { document.discard(s.id) }
+        }
+        let real = ids.filter { shown.find($0) != nil }
+        let next = ids.first.flatMap { shown.parentID(of: $0) }
+        document.adopt(real, undo: undoManager)
+        document.apply(name, undo: undoManager) { map in real.forEach { _ = map.remove($0) } }
+        ui.extra = []
+        ui.selection = next.flatMap { root.find($0)?.id } ?? root.id
+    }
+
+    // MARK: Copy and paste
+
+    private func copyTopics() {
+        guard ui.editing == nil else { return }
+        commitNote()
+        let topics = picked.compactMap { shown.find($0) }
+        if topics.isEmpty, ui.selection == root.id { TopicClipboard.write([shown]) } else { TopicClipboard.write(topics) }
+    }
+
+    private func cutTopics() {
+        guard ui.editing == nil, !picked.isEmpty else { NSSound.beep(); return }
+        copyTopics()
+        removePicked(picked.count == 1 ? "Cut Topic" : "Cut Topics")
+    }
+
+    private func pasteTopics() {
+        guard ui.editing == nil else { return }
+        let topics = TopicClipboard.read()
+        guard !topics.isEmpty else { NSSound.beep(); return }
+        let parent = ui.selection.flatMap { shown.find($0)?.id } ?? root.id
+        own(parent)
+        let new = root.copies(of: topics)
+        document.apply(new.count == 1 ? "Paste Topic" : "Paste Topics", undo: undoManager) { map in
+            map.update(parent) { $0.collapsed = false; $0.children += new }
+        }
+        selectNew(new)
+    }
+
+    private func duplicate() {
+        commitNote()
+        let ids = picked
+        document.adopt(ids, undo: undoManager)
+        var new: [MindNode] = []
+        document.apply(ids.count == 1 ? "Duplicate Topic" : "Duplicate Topics", undo: undoManager) { map in
+            for id in ids {
+                guard let node = map.find(id), let path = map.indexPath(of: id), let copy = map.copies(of: [node]).first else { continue }
+                map[path: Array(path.dropLast())].children.insert(copy, at: path.last! + 1)
+                new.append(copy)
+            }
+        }
+        selectNew(new)
+    }
+
+    private func selectNew(_ topics: [MindNode]) {
+        guard let first = topics.first, shown.arranged.find(first.id) != nil else { return }
+        select(first.id, with: Set(topics.map(\.id)))
+    }
+
+    // MARK: Find and replace
+
+    /// Topics only suggested by an AI app are left out, because they aren't in the map yet.
+    private var found: [TextFinder.Match] { ui.find?.finder.matches(in: root) ?? [] }
+
+    private var findBar: some View {
+        FindBar(state: Binding(get: { ui.find ?? FindState() }, set: { if ui.find != nil { ui.find = $0 } }), matches: found,
+                focusRequest: ui.findFocus, step: findNext, replace: replaceOne, replaceAll: replaceAll, close: closeFind)
+    }
+
+    private func openFind(replacing: Bool) {
+        commitNote()
+        if ui.find == nil { ui.find = FindState() }
+        if replacing { ui.find?.showsReplace = true }
+        ui.findFocus += 1
+    }
+
+    private func closeFind() {
+        ui.find = nil
+        canvasFocused = true
+    }
+
+    private func findNext(_ step: Int) {
+        commitNote()
+        let matches = found
+        guard !matches.isEmpty, let state = ui.find else { NSSound.beep(); return }
+        ui.find?.result = nil
+        // The first press shows the first match. After that it moves on.
+        let isShown = ui.selection == matches[min(state.place, matches.count - 1)].topic || ui.foundThought != nil
+        if isShown { ui.find?.place = (state.place + step + matches.count) % matches.count }
+        showMatch()
+    }
+
+    private func showMatch() {
+        let matches = found
+        guard let place = ui.find?.place, matches.indices.contains(place), let path = root.indexPath(of: matches[place].topic) else { return }
+        reveal(path)
+    }
+
+    private func replaceOne() {
+        commitNote()
+        let matches = found
+        guard let state = ui.find, matches.indices.contains(state.place), !matches[state.place].isInLink else { NSSound.beep(); return }
+        document.apply("Replace", undo: undoManager) { state.finder.replace([matches[state.place]], with: state.replacement, in: &$0) }
+        loadNote()
+        // The next match has taken this one's place, unless the new words match too.
+        let now = found
+        if now.count == matches.count { ui.find?.place = (state.place + 1) % now.count } else { ui.find?.place = now.isEmpty ? 0 : min(state.place, now.count - 1) }
+        showMatch()
+    }
+
+    private func replaceAll() {
+        commitNote()
+        guard let state = ui.find else { return }
+        let matches = found
+        var count = 0
+        document.apply("Replace All", undo: undoManager) { count = state.finder.replace(matches, with: state.replacement, in: &$0) }
+        loadNote()
+        ui.find?.place = 0
+        ui.find?.result = "Replaced \(count)" + (count < matches.count ? ", left \(matches.count - count) in links or as the only word" : "")
     }
 
     // MARK: Notes
@@ -574,9 +762,25 @@ struct ContentView: View {
     // MARK: Tasks
 
     private func toggleTask() {
-        guard let id = ui.selection, id != root.id else { return }
-        own(id)
-        document.apply("Change Task", undo: undoManager) { $0.update(id) { $0.setDone($0.isDone == nil ? false : nil) } }
+        let ids = picked
+        guard !ids.isEmpty else { return }
+        document.adopt(ids, undo: undoManager)
+        // Together they all become tasks, unless they all are.
+        let makes = ids.contains { root.find($0)?.isDone == nil }
+        document.apply("Change Task", undo: undoManager) { map in
+            for id in ids { map.update(id) { $0.setDone(makes ? $0.isDone ?? false : nil) } }
+        }
+    }
+
+    /// With several selected, all are marked done, unless they all are.
+    private func toggleDonePicked() {
+        guard picked.count > 1 else { toggleDone(ui.selection); return }
+        let ids = picked
+        document.adopt(ids, undo: undoManager)
+        let tasks = ids.filter { root.find($0)?.isDone != nil }, done = tasks.contains { root.find($0)?.isDone == false }
+        document.apply(done ? "Complete Tasks" : "Reopen Tasks", undo: undoManager) { map in
+            for id in tasks { map.update(id) { $0.setDone(done) } }
+        }
     }
 
     private func toggleDone(_ id: UUID?) {
@@ -613,6 +817,16 @@ struct ContentView: View {
     }
 
     private func moveToInbox() {
+        if picked.count > 1 {
+            let ids = picked
+            document.adopt(ids, undo: undoManager)
+            let next = shown.parentID(of: ids[0])
+            document.apply("Move to Brain Dump", undo: undoManager) { map in
+                for id in ids { if let node = map.find(id) { _ = map.remove(id); map.addToInbox(node) } }
+            }
+            ui.selection = next.flatMap { root.find($0)?.id } ?? root.id
+            return
+        }
         own(ui.selection)
         guard let id = ui.selection, id != root.id, let node = root.find(id) else { return }
         let parent = root.parentID(of: id)
@@ -666,12 +880,13 @@ struct ContentView: View {
     private var commands: [MapCommand] {
         let node = ui.editing == nil ? ui.selection.flatMap { shown.find($0) } : nil
         let topic = node.flatMap { $0.id == root.id ? nil : $0 }
+        let many = ui.editing == nil && picked.count > 1
         func key(_ k: KeyEquivalent, _ m: EventModifiers = .command) -> KeyboardShortcut { KeyboardShortcut(k, modifiers: m) }
         var list = [
             MapCommand(title: topic?.isDone == nil ? "Make Task" : "Remove Checkbox", group: .edit, key: key("l"),
                        enabled: topic != nil, run: toggleTask),
             MapCommand(title: topic?.isDone == true ? "Mark as Not Done" : "Mark as Done", group: .edit, key: key(.return),
-                       enabled: topic?.isDone != nil) { toggleDone(ui.selection) },
+                       enabled: topic?.isDone != nil || many, run: toggleDonePicked),
             MapCommand(title: "Rename Topic", group: .edit, enabled: node != nil) { if let id = ui.selection { startEditing(id) } },
             MapCommand(title: node?.note.isEmpty == false ? "Edit Note" : "Add Note", group: .edit, key: key("n", [.command, .shift]),
                        enabled: node != nil, run: editNote),
@@ -697,6 +912,19 @@ struct ContentView: View {
             },
             MapCommand(title: ui.focusMode ? "Turn Off Focus" : "Focus on Selected Branch", group: .view,
                        key: key("f", [.command, .shift])) { ui.focusMode.toggle() },
+        ]
+        list += [
+            // Copy, Cut and Paste are in the Edit menu, where every app has them.
+            MapCommand(title: many ? "Duplicate Topics" : "Duplicate Topic", group: .clipboard, key: key("d"), enabled: topic != nil || many, run: duplicate),
+            MapCommand(title: "Copy Map as Markdown", group: .clipboard) {
+                commitNote()
+                TopicClipboard.write(text: MarkdownCodec.serialize(root, frontMatter: document.frontMatter))
+            },
+            MapCommand(title: "Copy Map as Mermaid", group: .clipboard) { commitNote(); TopicClipboard.write(text: MermaidMap.write(root)) },
+            MapCommand(title: "Find…", group: .find, key: key("f")) { openFind(replacing: false) },
+            MapCommand(title: "Find and Replace…", group: .find, key: key("f", [.command, .option])) { openFind(replacing: true) },
+            MapCommand(title: "Find Next", group: .find, key: key("g"), enabled: ui.find != nil) { findNext(1) },
+            MapCommand(title: "Find Previous", group: .find, key: key("g", [.command, .shift]), enabled: ui.find != nil) { findNext(-1) },
         ]
         if let node, !node.connections.isEmpty {
             let ids = shown.blockIDs
@@ -813,7 +1041,11 @@ struct ContentView: View {
         case .return where mods.isEmpty: addSibling(); return .handled
         case .delete, .deleteForward: deleteSelected(); return .handled
         case .space where mods.isEmpty: toggleFold(ui.selection); return .handled
-        case .escape: ui.selection = nil; return .handled
+        case .escape:
+            if ui.find != nil { closeFind() } else { ui.extra = []; ui.selection = nil }
+            return .handled
+        case .upArrow where mods.contains(.shift) && !cmd: extend { navigateVertical(-1) }; return .handled
+        case .downArrow where mods.contains(.shift) && !cmd: extend { navigateVertical(1) }; return .handled
         case .upArrow: cmd ? moveSelected(-1) : navigateVertical(-1); return .handled
         case .downArrow: cmd ? moveSelected(1) : navigateVertical(1); return .handled
         case .leftArrow: navigateHorizontal(-1); return .handled
@@ -1052,6 +1284,13 @@ struct SourcePanel: View {
 /// `@State` as a macro whose plugin ships only with full Xcode, not the Command Line Tools.)
 final class EditorUIState: ObservableObject {
     @Published var selection: UUID?
+    /// More topics selected together with `selection`.
+    @Published var extra: Set<UUID> = []
+    /// The next change of `selection` keeps `extra`.
+    var keepsExtra = false
+    /// The find bar, while it's open.
+    @Published var find: FindState?
+    @Published var findFocus = 0
     @Published var editing: UUID?
     @Published var editText = ""
     @Published var editSelectAll = true

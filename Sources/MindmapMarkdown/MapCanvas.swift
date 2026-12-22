@@ -19,6 +19,8 @@ struct MapCanvas: View {
     let layout: MindLayout
     let theme: Theme
     var selection: UUID? = nil
+    /// More topics that are selected together with `selection`.
+    var alsoSelected: Set<UUID> = []
     var editing: UUID? = nil
     var dropTarget: UUID? = nil
     var drag: DragState? = nil
@@ -43,7 +45,7 @@ struct MapCanvas: View {
 
             ForEach(layout.nodes) { node in
                 NodeView(node: node, theme: theme,
-                         selected: node.id == selection && editing == nil,
+                         selected: (node.id == selection || alsoSelected.contains(node.id)) && editing == nil,
                          isDropTarget: node.id == dropTarget, mark: marks[node.id],
                          hideText: node.id == editing,
                          toggleDone: actions.map { a in { a.toggleDone(node.id) } },

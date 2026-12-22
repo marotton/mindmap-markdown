@@ -71,6 +71,19 @@ extension MindNode {
         return ids
     }
 
+    /// These topics, and everything above them.
+    func withParents(_ topics: Set<UUID>) -> Set<UUID> {
+        var ids: Set<UUID> = []
+        @discardableResult func visit(_ n: MindNode) -> Bool {
+            let below = n.children.map(visit).contains(true)
+            guard below || topics.contains(n.id) else { return false }
+            ids.insert(n.id)
+            return true
+        }
+        visit(self)
+        return ids
+    }
+
     /// Topics with the tag, and everything above them.
     func topics(tagged tag: String) -> Set<UUID> {
         var ids: Set<UUID> = []
