@@ -24,7 +24,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(found.map(\.target), ["Garage", "work/Plan", "Trip"])
         XCTAssertEqual(found.map(\.shown), ["Garage", "the plan", "Trip"])
         XCTAssertEqual(MapLink.display("see [[Garage]], [[work/Plan.md|the plan]] 🍜 and [[Trip#Tokyo]]!"), "see Garage, the plan 🍜 and Trip!")
-        for text in ["[[]]", "[[ ]]", "[a](b)", "[[a", "[x]] [[", "[[../secret]]", "[[#heading]]"] { XCTAssertEqual(MapLink.find(in: text), [], text) }
+        XCTAssertEqual(MapLink.find(in: "[[/a//b/]]").map(\.target), ["a/b"])
+        for text in ["[[]]", "[[/]]", "[[ ]]", "[a](b)", "[[a", "[x]] [[", "[[../secret]]", "[[#heading]]"] { XCTAssertEqual(MapLink.find(in: text), [], text) }
         XCTAssertEqual(MindNode(title: "[ ] ask [[Garage|dad]] #call").shown, "ask dad #call")
     }
 
