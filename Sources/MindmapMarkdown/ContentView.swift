@@ -328,11 +328,9 @@ struct ContentView: View {
     }
 
     private func dropCandidate(at p: CGPoint, dragging id: UUID, layout: MindLayout) -> UUID? {
-        guard let dragged = shown.find(id) else { return nil }
-        return layout.nodes.first { n in
-            n.id != id && n.frame.insetBy(dx: -8, dy: -8).contains(p)
-                && dragged.find(n.id) == nil && shown.parentID(of: id) != n.id
-        }?.id
+        // Everything that moves together has to fit, or only part of it would move.
+        let ids = picked.contains(id) ? picked : [id]
+        return layout.nodes.first { n in n.frame.insetBy(dx: -8, dy: -8).contains(p) && shown.canMove(ids, under: n.id) }?.id
     }
 
     // MARK: Editing
@@ -539,11 +537,7 @@ struct ContentView: View {
         document.adopt(ids, undo: undoManager)
         var new: [MindNode] = []
         document.apply(ids.count == 1 ? "Duplicate Topic" : "Duplicate Topics", undo: undoManager) { map in
-            for id in ids {
-                guard let node = map.find(id), let path = map.indexPath(of: id), let copy = map.copies(of: [node]).first else { continue }
-                map[path: Array(path.dropLast())].children.insert(copy, at: path.last! + 1)
-                new.append(copy)
-            }
+            new = map.duplicate(ids)
         }
         selectNew(new)
     }

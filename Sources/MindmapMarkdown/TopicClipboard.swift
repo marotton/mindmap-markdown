@@ -30,6 +30,22 @@ extension MindNode {
         ids.contains(id) ? [self] : children.flatMap { $0.tops(of: ids) }
     }
 
+    /// Puts a copy right after each topic. They're copied together, so lines among them are too.
+    mutating func duplicate(_ ids: [UUID]) -> [MindNode] {
+        let originals = ids.compactMap { find($0) }.filter { $0.id != id }, new = copies(of: originals)
+        for (old, copy) in zip(originals, new) {
+            guard let path = indexPath(of: old.id) else { continue }
+            self[path: Array(path.dropLast())].children.insert(copy, at: path.last! + 1)
+        }
+        return new
+    }
+
+    /// Whether all of these can go under a topic: it isn't one of them or inside one, and at
+    /// least one of them isn't there already.
+    func canMove(_ ids: [UUID], under parent: UUID) -> Bool {
+        ids.allSatisfy { find($0)?.find(parent) == nil } && ids.contains { parentID(of: $0) != parent }
+    }
+
     /// Copies of topics that can live next to the originals: new identities, and block IDs that
     /// aren't taken. Lines among the copies stay among them.
     func copies(of topics: [MindNode]) -> [MindNode] {

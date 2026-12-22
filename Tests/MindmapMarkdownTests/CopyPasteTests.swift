@@ -106,6 +106,18 @@ import XCTest
         XCTAssertEqual(map.tops(of: [a1, map.children[0].id, b]).map(\.id), [map.children[0].id, b])
     }
 
+    func testDuplicatingAndMovingTogether() {
+        var map = n("M", [n("A", [n("a1")]), n("B", [n("b1")])])
+        let a = map.children[0].id, a1 = map.children[0].children[0].id, b = map.children[1].id, b1 = map.children[1].children[0].id
+        XCTAssertTrue(map.canMove([a1], under: b)); XCTAssertTrue(map.canMove([a1, b1], under: b)); XCTAssertFalse(map.canMove([a1], under: a), "it's already there")
+        XCTAssertFalse(map.canMove([a1, b], under: b1), "not into a branch that moves too"); XCTAssertFalse(map.canMove([a], under: a))
+        map.connect(a, to: b)
+        let new = map.duplicate([a, b])
+        XCTAssertEqual(map.children.map(\.label), ["A", "A", "B", "B"]); XCTAssertEqual(map.children.map(\.id), [a, new[0].id, b, new[1].id])
+        let ids = map.blockIDs
+        XCTAssertEqual(map.children[0].connections.map { ids[$0.target] }, [b]); XCTAssertEqual(map.children[1].connections.map { ids[$0.target] }, [new[1].id])
+    }
+
     func testTheClipboard() {
         let topic = n("[ ] a [[#^abcd|to]] ^wxyz", [n("b", note: "- n")])
         TopicClipboard.write([topic, n("c")])
