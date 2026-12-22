@@ -46,10 +46,10 @@ final class CaptureAndHistoryTests: XCTestCase {
 
     func testManyCapturesAtOnceAreAllKept() throws {
         let map = try file("m.md", "---\ntype: mindmap\n---\n# M\n")
-        DispatchQueue.concurrentPerform(iterations: 25) { i in
+        DispatchQueue.concurrentPerform(iterations: 200) { i in
             do { try Capture.add("thought \(i)", toFile: map) } catch { XCTFail("\(error)") }
         }
-        XCTAssertEqual(Set(MarkdownCodec.parse(try text(map)).inbox.map(\.title)), Set((0..<25).map { "thought \($0)" }))
+        XCTAssertEqual(Set(MarkdownCodec.parse(try text(map)).inbox.map(\.title)), Set((0..<200).map { "thought \($0)" }))
     }
 
     @MainActor func testAFailedCaptureKeepsTheText() async throws {

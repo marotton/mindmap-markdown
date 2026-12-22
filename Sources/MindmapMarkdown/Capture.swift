@@ -21,9 +21,14 @@ enum Capture {
         }
     }
 
+    /// Captures take turns, so two at once can't both start from the same old file.
+    private static let turn = NSLock()
+
     /// Adds to a map that isn't open. The file is checked first, whatever the settings say,
     /// because nobody is looking at it when it's saved.
     static func add(_ thought: String, toFile file: URL) throws {
+        turn.lock()
+        defer { turn.unlock() }
         guard FileManager.default.fileExists(atPath: file.path) else { throw Failure.missing(file.lastPathComponent) }
         var coordination: NSError?, result: Result<Void, Error> = .success(())
         NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &coordination) { url in
