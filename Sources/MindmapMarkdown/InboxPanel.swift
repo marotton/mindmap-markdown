@@ -6,6 +6,8 @@ struct InboxPanel: View {
     /// Label of the topic a click files under.
     let target: String
     let theme: Theme
+    /// Height of the title bar, toolbar and tab bar, which the panel runs under.
+    let topBar: CGFloat
     @Binding var draft: String
     let focusRequest: Int
     let add: () -> Void
@@ -40,7 +42,7 @@ struct InboxPanel: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 58)          // clears the title bar, which the map runs under
+        .padding(.top, topBar + 12)
         .padding(.bottom, 14)
         .frame(width: 236)
         .foregroundStyle(theme.text)
