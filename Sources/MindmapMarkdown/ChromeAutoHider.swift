@@ -4,7 +4,7 @@ import AppKit
 /// window. Moving the mouse into the top strip reveals it; it hides again once the mouse has
 /// been away from that strip for `hideDelay` seconds.
 final class ChromeAutoHider {
-    static let revealZone: CGFloat = 56      // ≈ height of the title bar + toolbar
+    static let minimumZone: CGFloat = 56
     static let hideDelay: TimeInterval = 3
 
     var enabled = true {
@@ -42,7 +42,7 @@ final class ChromeAutoHider {
 
     private func handle(_ event: NSEvent) {
         guard enabled, let window, event.window === window else { return }
-        if event.locationInWindow.y >= window.frame.height - Self.revealZone {
+        if event.locationInWindow.y >= window.frame.height - zone(window) {
             setVisible(true)
             armHideTimer()                // restart the countdown on every move in the strip
         }
@@ -64,10 +64,15 @@ final class ChromeAutoHider {
         setVisible(false)
     }
 
+    /// Height of the title bar and toolbar, plus the tab bar when it's showing.
+    private func zone(_ window: NSWindow) -> CGFloat {
+        max(Self.minimumZone, window.frame.height - window.contentLayoutRect.maxY)
+    }
+
     private func mouseInZone(_ window: NSWindow) -> Bool {
         let p = NSEvent.mouseLocation
         let f = window.frame
-        return f.contains(p) && p.y >= f.maxY - Self.revealZone
+        return f.contains(p) && p.y >= f.maxY - zone(window)
     }
 
     /// The title-bar container holds the traffic lights, title and toolbar. Fading it as a
