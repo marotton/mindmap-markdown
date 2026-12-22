@@ -90,6 +90,9 @@ import XCTest
         let data = try XCTUnwrap(Data(base64Encoded: shot[AITools.pictureKey] as! String)), rep = try XCTUnwrap(NSBitmapImageRep(data: data))
         XCTAssertEqual(rep.pixelsWide, shot["width"] as? Int); XCTAssertLessThanOrEqual(max(rep.pixelsWide, rep.pixelsHigh), 1601)
         if let out = ProcessInfo.processInfo.environment["OUT"] { try data.write(to: URL(fileURLWithPath: out + "/aiview.png")) }
+        try file("Loose", "# Loose\n\n## A\n\n- b\n"); let bare = try await call("get_image", ["map": "Loose"])
+        try file("Loose", "# Loose\n\n## A\n\n- b\n\n## Inbox\n\n- a thought that is not sorted yet\n"); let full = try await call("get_image", ["map": "Loose"])
+        XCTAssertGreaterThan(full["width"] as! Int, bare["width"] as! Int, "the brain dump is in the picture")
         try file("Big", "# Big\n\n" + (1...400).map { "- topic number \($0)" }.joined(separator: "\n") + "\n")
         let big = try await call("get_image", ["map": "Big"])
         XCTAssertLessThanOrEqual(max(big["width"] as! Int, big["height"] as! Int), 1601); XCTAssertNotNil(big["hint"])
@@ -115,6 +118,7 @@ import XCTest
         }
         try file("Nested", "# Nested\n\n## A\n\n- b #private/x\n\n## C\n\n- d\n")
         await fails("delete_topics", ["map": "Nested", "revision": try! await revision("Nested"), "topics": ["1"]], "something private")
+        await fails("move_topic", ["map": "Nested", "revision": try! await revision("Nested"), "topic": "1", "parent": "2"], "only the person can move")
         // Changing what's around it leaves it alone.
         try await call("add_topics", ["map": "Plan", "revision": now, "parent": "0", "topics": ["new"], "position": 2])
         XCTAssertTrue(try text("Plan").contains("- secret thing #private\n  - under it"))

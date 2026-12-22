@@ -278,7 +278,7 @@ import CryptoKit
     private func image(_ input: Input) throws -> JSON {
         let file = try find(input), root = try load(file), path = try topic(input, "topic", in: root, required: false) ?? []
         var part = visible(root[path: path])
-        if path.isEmpty { part = part.arranged } else { part.collapsed = false }
+        part.collapsed = false          // and the brain dump stays, because read_map has it too
         part.fold(toLevel: try input.number("levels", 1...100))
         let style = try input.choice("view", Self.viewNames.map(\.key)).flatMap { v in Self.viewNames.first { $0.key == v }?.value }
             ?? UserDefaults.standard.string(forKey: "layoutStyle").flatMap(LayoutStyle.init) ?? .balanced
@@ -474,6 +474,7 @@ import CryptoKit
             let position = try input.number("position", 1...100_000), id = try find(input, "topic"), parent = try find(input, "parent")
             guard id != now.id else { throw Problem(message: "The center can't be moved.") }
             guard now.find(id)?.find(parent) == nil else { throw Problem(message: "A topic can't be moved into itself.") }
+            try refusePrivate(under: id, in: now, "move")
             let siblings = now.find(parent)!.children.filter { $0.id != id }
             let before = position.flatMap { siblings.indices.contains($0 - 1) ? siblings[$0 - 1].id : nil }
             return [.move(id, parent: parent, before: before)]
@@ -487,9 +488,14 @@ import CryptoKit
 
     private func delete(_ id: UUID, from now: MindNode) throws -> MapEdit {
         guard id != now.id else { throw Problem(message: "The center can't be deleted.") }
-        func hasPrivate(_ n: MindNode) -> Bool { isPrivate(n) || n.children.contains(where: hasPrivate) }
-        if let node = now.find(id), hasPrivate(node) { throw Problem(message: "“\(node.shown)” has something private under it, so only the person can delete it.") }
+        try refusePrivate(under: id, in: now, "delete")
         return .delete(id)
+    }
+
+    /// AI apps can't take along what they can't see.
+    private func refusePrivate(under id: UUID, in map: MindNode, _ verb: String) throws {
+        func hasPrivate(_ n: MindNode) -> Bool { isPrivate(n) || n.children.contains(where: hasPrivate) }
+        if let node = map.find(id), hasPrivate(node) { throw Problem(message: "“\(node.shown)” has something private under it, so only the person can \(verb) it.") }
     }
 
     private func deleteTopics(_ input: Input, _ client: String) async throws -> JSON {
