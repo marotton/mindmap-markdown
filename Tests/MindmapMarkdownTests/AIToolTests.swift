@@ -131,6 +131,18 @@ import XCTest
         let diary = try await call("read_map", ["map": "Diary"]); XCTAssertTrue("\(diary)".contains("x"))
     }
 
+    func testBecomingPrivateWhileAQuestionIsOpen() async throws {
+        access.ask = .always
+        for (body, top) in [("# Trip #private\n\n- x\n", ""), ("# Trip\n\n- x\n", "ai: false\n")] {
+            try file("Trip", "# Trip\n\n- x\n")
+            let now = try await revision()
+            tools.ask = { [unowned self] _ in try? file("Trip", body, top: top); return true }
+            await fails("capture", ["map": "Trip", "thoughts": ["y"]], "no map called"); XCTAssertFalse(try text("Trip").contains("- y"))
+            try file("Trip", "# Trip\n\n- x\n"); await fails("add_topics", ["map": "Trip", "revision": now, "parent": "0", "topics": ["y"]], "no map called")
+            try file("Trip", "# Trip\n\n- x\n"); await fails("trash_map", ["map": "Trip"], "no map called"); XCTAssertNoThrow(try text("Trip"))
+        }
+    }
+
     // MARK: Several changes
 
     func testSeveralChangesAtOnce() async throws {
@@ -221,6 +233,13 @@ import XCTest
         XCTAssertEqual(groups.map(\.client), ["C", "D"])
     }
 
+    func testDiscardingTakesWhatBuiltOnIt() {
+        let doc = MindMapDocument(root: MindNode(title: "M", children: [MindNode(title: "A")])), new = MindNode(title: "new")
+        doc.suggest([.add(new, parent: doc.root.id, before: nil), .move(doc.root.children[0].id, parent: new.id, before: nil)], client: "C")
+        doc.discard(doc.review.suggestions[0].id, reason: "no")
+        XCTAssertTrue(doc.review.suggestions.isEmpty); XCTAssertEqual(doc.log.entries.map(\.outcome), [.discarded, .impossible])
+    }
+
     func testTwoAIAppsStayApart() throws {
         let doc = MindMapDocument(root: MindNode(title: "M", children: [MindNode(title: "A")])), a = doc.root.children[0].id, new = MindNode(title: "new")
         doc.suggest([.edit(a, title: "one", note: nil, task: nil), .add(new, parent: a, before: nil)], client: "C"); doc.suggest([.edit(a, title: "two", note: nil, task: nil), .add(MindNode(title: "kid"), parent: new.id, before: nil)], client: "D")
@@ -294,6 +313,7 @@ import XCTest
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.path)
         try AISetup.connectClaudeDesktop(config, helper: "/new")
         XCTAssertEqual(((try servers()["other"] as! JSON)["env"] as! JSON)["KEY"] as? String, "s3"); XCTAssertEqual((try servers()["mindmap"] as! JSON)["command"] as? String, "/new")
+        XCTAssertNil((try servers()["mindmap"] as! JSON)["args"], "they were for the old program")
         XCTAssertTrue(try String(contentsOf: config, encoding: .utf8).contains("\"theme\" : \"dark\""))
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: config.path)[.posixPermissions] as? Int, 0o600, "nobody else can read it")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: home.path), ["claude_desktop_config.json"])

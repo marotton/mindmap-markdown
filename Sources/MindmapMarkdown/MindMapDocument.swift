@@ -114,6 +114,7 @@ final class MindMapDocument: ReferenceFileDocument {
         log.decide(Set(ids), .discarded, reason: reason)
         ids.forEach { review.discard($0) }
         review.update(root)
+        note()              // what built on them can't be made anymore
     }
 
     /// Call before the person changes topics. Working on a suggested topic keeps it.

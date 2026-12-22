@@ -358,6 +358,7 @@ import CryptoKit
             try Task.checkCancellation()
             guard abilities.allSatisfy(access().allows) else { throw Problem(message: "This was turned off in Settings.") }
             guard maps().contains(file) else { throw Problem(message: "This map isn't shared anymore.") }
+            _ = try load(file)          // it may have been made private
             // A change can only be reviewed where the person can see it.
             if document(file) == nil, access().reviews, !access().allows(.show) {
                 throw Problem(message: "The person reviews changes on the map, but this map is closed and opening maps is turned off in Settings. Ask them to open it.")
@@ -392,6 +393,7 @@ import CryptoKit
         } else {
             var list: [MapEdit] = []
             after = try MapStore.update(file) { root in
+                if isPrivate(root) { throw Self.missing(name(file)) }
                 let result = try work(root)
                 list = result.edits
                 root = result.after
@@ -667,6 +669,7 @@ import CryptoKit
         }
         try Task.checkCancellation()
         guard access().allows(.trash), OpenMaps.find(file) == nil, maps().contains(file) else { throw Problem(message: "The map can't be moved to the Trash now.") }
+        _ = try load(file)
         try FileManager.default.trashItem(at: file, resultingItemURL: nil)
         return ["map": name(file), "in_trash": true]
     }

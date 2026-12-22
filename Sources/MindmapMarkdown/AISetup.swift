@@ -30,8 +30,9 @@ enum AISetup {
             throw Problem(errorDescription: "Claude Desktop’s settings file has something unexpected in it, so it wasn’t changed.")
         }
         var servers = all["mcpServers"] as? JSON ?? [:]
-        var own = servers["mindmap"] as? JSON ?? [:]
-        own["command"] = helper
+        // Anything else an older entry had, such as arguments, was for another program.
+        var own: JSON = ["command": helper]
+        own["env"] = (servers["mindmap"] as? JSON)?["env"]
         servers["mindmap"] = own
         all["mcpServers"] = servers
         let data = try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
