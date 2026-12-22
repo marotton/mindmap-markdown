@@ -32,9 +32,14 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // The top inset grows when the tab bar is showing.
+        GeometryReader { window in editor(topBar: window.safeAreaInsets.top) }
+    }
+
+    private func editor(topBar: CGFloat) -> some View {
         HStack(spacing: 0) {
             if ui.showInbox {
-                InboxPanel(items: root.inbox, target: fileTarget.label, theme: theme, draft: $ui.thought,
+                InboxPanel(items: root.inbox, target: fileTarget.label, theme: theme, topBar: topBar, draft: $ui.thought,
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
@@ -42,7 +47,7 @@ struct ContentView: View {
         }
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, 84) } }
+        .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
         .focusedSceneValue(\.mapCommands, MapCommands(list: commands, openPalette: openPalette))
         .toolbar { toolbar }
         .inspector(isPresented: $ui.showSource) {

@@ -46,6 +46,11 @@ Based on the original version 1.0.4.
 - A group of branches that includes a task is saved as a bullet list, never as headings, so
   other Markdown apps still see the tasks.
 
+### Fixed
+
+- The brain dump panel's text box is no longer hidden when the tab bar is showing. The top bar
+  also stays visible while the mouse is over the tabs.
+
 ### Upgrading from the original app
 
 - Maps saved by version 1.0.1 or earlier have no front matter. Add this to the top of the file
