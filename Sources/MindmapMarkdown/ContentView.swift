@@ -339,6 +339,7 @@ struct ContentView: View {
             toggleDone: { id in toggleDone(id); canvasFocused = true },
             openNote: { id in ui.selection = id; editNote() },
             openLink: follow,
+            menu: chosen,
             dragChanged: { id, offset, location in
                 ui.drag = DragState(id: id, offset: offset)
                 if layout.style == .board {
@@ -366,6 +367,26 @@ struct ContentView: View {
                 ui.dropTarget = nil
                 ui.selection = id
             })
+    }
+
+    /// Something from the right-click menu. On one of several selected topics it's for all of
+    /// them, and otherwise only for the one that was clicked.
+    private func chosen(_ id: UUID, _ choice: TopicMenu.Choice) {
+        let isForAll = ui.selection == id || ui.extra.contains(id)
+        if !isForAll || choice == .rename || choice == .note { ui.extra = []; ui.selection = id }
+        switch choice {
+        case .toggleTask: toggleTask()
+        case .setDone(let done):
+            let ids = picked
+            document.adopt(ids, undo: undoManager)
+            document.apply(done ? "Mark as Done" : "Mark as Not Done", undo: undoManager) { map in
+                for id in ids { map.update(id) { $0.setDone(done) } }
+            }
+        case .rename: startEditing(id); return
+        case .note: editNote(); return
+        case .delete: deleteSelected()
+        }
+        canvasFocused = true
     }
 
     // MARK: The board

@@ -8,6 +8,7 @@ struct MapActions {
     var toggleDone: (UUID) -> Void
     var openNote: (UUID) -> Void
     var openLink: (MapLink) -> Void
+    var menu: (UUID, TopicMenu.Choice) -> Void
     var dragChanged: (UUID, CGSize, CGPoint) -> Void
     var dragEnded: (UUID, CGPoint) -> Void
 }
@@ -366,6 +367,29 @@ struct FoldBadge: View {
     }
 }
 
+/// What a right-click on a topic offers.
+struct TopicMenu: View {
+    enum Choice: Equatable { case toggleTask, setDone(Bool), rename, note, delete }
+
+    let node: LaidOutNode
+    let choose: (Choice) -> Void
+
+    var body: some View {
+        if node.depth > 0 {
+            Button(node.isDone == nil ? "Make Task" : "Remove Checkbox") { choose(.toggleTask) }
+            // On a topic that isn't a task yet, this makes it one that's done.
+            Button(node.isDone == true ? "Mark as Not Done" : "Mark as Done") { choose(.setDone(node.isDone != true)) }
+            Divider()
+        }
+        Button("Rename") { choose(.rename) }
+        Button(node.note.isEmpty ? "Add Note" : "Edit Note") { choose(.note) }
+        if node.depth > 0 {
+            Divider()
+            Button("Delete", role: .destructive) { choose(.delete) }
+        }
+    }
+}
+
 /// Click = select, double-click = edit, drag = re-parent.
 struct NodeInteraction: ViewModifier {
     let node: LaidOutNode
@@ -382,6 +406,7 @@ struct NodeInteraction: ViewModifier {
                         .onChanged { actions.dragChanged(node.id, $0.translation, $0.location) }
                         .onEnded { actions.dragEnded(node.id, $0.location) },
                     including: node.depth == 0 ? .subviews : .all)
+                .contextMenu { TopicMenu(node: node) { actions.menu(node.id, $0) } }
         } else {
             content
         }

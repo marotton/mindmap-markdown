@@ -156,6 +156,7 @@ same name, so installing one replaces the other.
 | Select several topics | **⌘**-click each one, or **⇧**-click for everything in between |
 | Move a topic to another branch | Drag it onto the new parent |
 | Complete a task | Click its checkbox |
+| Make a task, mark it done, rename, add a note or delete | Right-click the topic |
 | Open a linked map | Click the arrow icon on the topic |
 | Open a note | Click the lines icon on the topic, or rest the mouse on it to read |
 | Fold or unfold | Click the small bubble at the end of the topic |
