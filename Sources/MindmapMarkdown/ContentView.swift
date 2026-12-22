@@ -572,11 +572,8 @@ struct ContentView: View {
     private func findNext(_ step: Int) {
         commitNote()
         let matches = found
-        guard !matches.isEmpty, let state = ui.find else { NSSound.beep(); return }
-        ui.find?.result = nil
-        // The first press shows the first match. After that it moves on.
-        let isShown = ui.selection == matches[min(state.place, matches.count - 1)].topic || ui.foundThought != nil
-        if isShown { ui.find?.place = (state.place + step + matches.count) % matches.count }
+        guard !matches.isEmpty else { NSSound.beep(); return }
+        ui.find?.move(step, of: matches.count)
         showMatch()
     }
 
@@ -606,6 +603,7 @@ struct ContentView: View {
         document.apply("Replace All", undo: undoManager) { count = state.finder.replace(matches, with: state.replacement, in: &$0) }
         loadNote()
         ui.find?.place = 0
+        ui.find?.isShown = false
         ui.find?.result = "Replaced \(count)" + (count < matches.count ? ", left \(matches.count - count) in links or as the only word" : "")
     }
 

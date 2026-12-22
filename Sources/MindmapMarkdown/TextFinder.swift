@@ -72,8 +72,18 @@ struct FindState: Equatable {
     var replacement = ""
     var showsReplace = false
     var place = 0
+    /// Whether the match at `place` has been shown on the map.
+    var isShown = false
     /// Says what the last Replace All did.
     var result: String?
+
+    /// The first step shows the first match, or the last one when going back. After that it moves on.
+    mutating func move(_ step: Int, of count: Int) {
+        result = nil
+        guard count > 0 else { return }
+        if isShown { place = (min(place, count - 1) + step + count) % count } else if step < 0 { place = count - 1 }
+        isShown = true
+    }
 }
 
 struct FindBar: View {
@@ -120,7 +130,7 @@ struct FindBar: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
-        .onChange(of: state.finder) { _, _ in state.place = 0; state.result = nil }
+        .onChange(of: state.finder) { _, _ in state.place = 0; state.isShown = false; state.result = nil }
         .accessibilityElement(children: .contain)
     }
 

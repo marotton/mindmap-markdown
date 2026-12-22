@@ -152,6 +152,13 @@ import XCTest
         XCTAssertEqual(linked.children[0].label, "new"); XCTAssertEqual(linked.children[0].connections.count, 1)
     }
 
+    func testStepsStartAtTheFirstMatch() {
+        var s = FindState(); s.move(1, of: 3); XCTAssertEqual(s.place, 0); s.move(1, of: 3); XCTAssertEqual(s.place, 1)
+        s.move(1, of: 3); s.move(1, of: 3); XCTAssertEqual(s.place, 0, "around to the start"); s.move(-1, of: 3); XCTAssertEqual(s.place, 2)
+        s.move(1, of: 2); XCTAssertEqual(s.place, 0, "fewer matches than before"); s.move(1, of: 0); XCTAssertEqual(s.place, 0)
+        s = FindState(); s.move(-1, of: 3); XCTAssertEqual(s.place, 2)
+    }
+
     // MARK: The editor
 
     private func settle(_ s: TimeInterval = 0.4) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
