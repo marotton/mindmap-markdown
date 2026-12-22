@@ -46,6 +46,16 @@ extension MindNode {
         ids.allSatisfy { find($0)?.find(parent) == nil } && ids.contains { parentID(of: $0) != parent }
     }
 
+    /// Moves topics, in this order, in front of another one or to the end.
+    mutating func move(_ ids: [UUID], under parent: UUID, before: UUID?) {
+        // Something that moves can't be what the rest goes in front of.
+        let siblings = find(parent)?.children.map(\.id) ?? []
+        let at = before.flatMap { siblings.firstIndex(of: $0) }
+        let next = at.flatMap { siblings[$0...].first { !ids.contains($0) } }
+        for id in ids { _ = MapEdit.move(id, parent: parent, before: next).apply(to: &self) }
+        update(parent) { $0.collapsed = false }         // or they would seem to vanish
+    }
+
     /// Copies of topics that can live next to the originals: new identities, and block IDs that
     /// aren't taken. Lines among the copies stay among them.
     func copies(of topics: [MindNode]) -> [MindNode] {

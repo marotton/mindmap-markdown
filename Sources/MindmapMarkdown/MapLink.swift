@@ -5,6 +5,8 @@ import Foundation
 struct MapLink: Equatable {
     let target: String         // "name" or "folder/name"
     let shown: String
+    /// "heading" or "^id", for a link to one topic.
+    var anchor = ""
 
     private static let pattern = try! NSRegularExpression(pattern: #"\[\[([^\[\]|#\n]+)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]+))?\]\]"#)
 
@@ -28,16 +30,17 @@ struct MapLink: Equatable {
             target = target.split(separator: "/").joined(separator: "/")     // "a//b" and "/a/b" mean "a/b"
             guard !target.isEmpty, !target.split(separator: "/").contains("..") else { return nil }
             let shown = Range(m.range(at: 3), in: text).map { text[$0].trimmingCharacters(in: .whitespaces) } ?? ""
-            return (MapLink(target: target, shown: shown.isEmpty ? (target as NSString).lastPathComponent : shown), whole)
+            let anchor = Range(m.range(at: 2), in: text).map { text[$0].dropFirst().trimmingCharacters(in: .whitespaces) } ?? ""
+            return (MapLink(target: target, shown: shown.isEmpty ? (target as NSString).lastPathComponent : shown, anchor: anchor), whole)
         }
     }
 
     /// Names for links in one topic. Links that show the same words use their target instead.
     static func names(_ links: [MapLink]) -> [(name: String, link: MapLink)] {
         var seen: Set<String> = []
-        return links.filter { seen.insert($0.target.lowercased()).inserted }.map { link in
-            let twins = links.filter { $0.shown == link.shown && $0.target.lowercased() != link.target.lowercased() }
-            return (twins.isEmpty ? link.shown : link.target, link)
+        return links.filter { seen.insert($0.target.lowercased() + "#" + $0.anchor.lowercased()).inserted }.map { link in
+            let twins = links.filter { $0.shown == link.shown && ($0.target.lowercased() != link.target.lowercased() || $0.anchor.lowercased() != link.anchor.lowercased()) }
+            return (twins.isEmpty ? link.shown : link.target + (link.anchor.isEmpty ? "" : "#" + link.anchor), link)
         }
     }
 

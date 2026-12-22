@@ -38,9 +38,9 @@ import XCTest
         doc.suggest([.delete(new.id)], client: "X"); XCTAssertTrue(doc.review.suggestions.isEmpty)
         doc.suggest([.edit(id["B"]!, title: "x", note: nil, task: nil), .edit(id["B"]!, title: "y", note: "n", task: nil),
                      .move(id["C"]!, parent: id["A"]!, before: nil), .move(id["C"]!, parent: id["B"]!, before: nil),
-                     .connect(id["a1"]!, to: id["b1"]!, label: "", newID: "aaaa1"), .connect(id["a1"]!, to: id["b1"]!, label: "so", newID: "aaaa2")], client: "X")
+                     .connect(id["a1"]!, to: id["b1"]!, label: "", newID: "aaaaa2"), .connect(id["a1"]!, to: id["b1"]!, label: "so", newID: "aaaaa3")], client: "X")
         XCTAssertEqual(doc.review.suggestions.count, 3)
-        XCTAssertEqual(outline(doc.review.draft), "M(A(a1 [[#^aaaa1|so]],a2),y(b1 ^aaaa1,C))")
+        XCTAssertEqual(outline(doc.review.draft), "M(A(a1 [[#^aaaaa2|so]],a2),y(b1 ^aaaaa2,C))")
         doc.suggest([.disconnect(id["a1"]!, to: id["b1"]!)], client: "X"); XCTAssertEqual(doc.review.suggestions.count, 2)
     }
 

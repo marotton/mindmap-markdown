@@ -9,6 +9,10 @@ struct Connection: Equatable {
 
     var text: String { label.isEmpty ? "[[#^\(target)]]" : "[[#^\(target)|\(label)]]" }
 
+    /// Whether an ID looks like one made for a line. Others were written by hand, and notes
+    /// elsewhere may use them.
+    static func isMade(_ id: String) -> Bool { id.count == 6 && id.allSatisfy { "abcdefghijkmnpqrstuvwxyz23456789".contains($0) } }
+
     static func newID() -> String { String((0..<6).map { _ in "abcdefghijkmnpqrstuvwxyz23456789".randomElement()! }) }
 
     /// Words for a line, without what would end the link early.
@@ -99,7 +103,7 @@ extension MindNode {
             node.title = parts.title
         }
         func isUsed(_ n: MindNode) -> Bool { n.connections.contains { $0.target == target } || n.children.contains(where: isUsed) }
-        if !isUsed(self), let id = blockIDs[target] { update(id) { $0.dropBlockID() } }
+        if Connection.isMade(target), !isUsed(self), let id = blockIDs[target] { update(id) { $0.dropBlockID() } }
     }
 
     private mutating func dropBlockID() {
