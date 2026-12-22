@@ -85,7 +85,7 @@ import XCTest
         let shallow = try await call("read_map", ["map": "Trip", "topic": "1", "depth": 1])
         XCTAssertEqual(((shallow["topic"] as! JSON)["topics"] as! [JSON]).count, 2)
         let markdown = try await call("read_map", ["map": "Trip", "format": "markdown"])["markdown"] as! String
-        XCTAssertTrue(markdown.contains("## Tokyo"))
+        XCTAssertTrue(markdown.contains("## Tokyo")); XCTAssertTrue(markdown.contains("tags: [x]"))
         let found = try await call("search_maps", ["query": "ship"])["matches"] as! [JSON]
         XCTAssertEqual(found.map { $0["map"] as! String }, ["work/Plan.md"])
         await fails("read_map", ["map": "Trip", "topic": "9"], "no topic")
@@ -124,6 +124,17 @@ import XCTest
         XCTAssertTrue(saved.hasSuffix("# Trip\n\n- Tokyo\n"), saved)
         let after = try await revision(); XCTAssertEqual(now, after)
         XCTAssertTrue(asked.isEmpty); XCTAssertTrue(opened.isEmpty)
+    }
+
+    func testChangedMapsOpenOnlyWhenAllowed() async throws {
+        access.showsChanges = true
+        var now = try await call("add_topics", ["map": "Trip", "revision": revision(), "parent": "0", "topics": ["a"]])["revision"] as! String
+        XCTAssertEqual(opened.map(\.lastPathComponent), ["Trip.md"])
+        access.abilities.remove(.show)
+        now = try await call("add_topics", ["map": "Trip", "revision": now, "parent": "0", "topics": ["b"]])["revision"] as! String
+        try await call("create_map", ["name": "Quiet", "open": true])
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertFalse(now.isEmpty)
     }
 
     func testAnOldRevisionIsRefused() async throws {

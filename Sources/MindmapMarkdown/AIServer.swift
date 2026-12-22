@@ -331,6 +331,7 @@ struct AISettingsView: View {
     @AppStorage(AIAccess.askKey) private var ask = AIAccess.Ask.removing
     @AppStorage(AIAccess.folderKey) private var folder = ""
     @AppStorage(AIAccess.showChangesKey) private var showsChanges = true
+    @AppStorage(AIAccess.Ability.show.key) private var canShow = true
     @ObservedObject private var server = AIServer.shared
 
     var body: some View {
@@ -350,7 +351,7 @@ struct AISettingsView: View {
             .disabled(!isEnabled)
             Section("Changes") {
                 Picker("Ask me first", selection: $ask) { ForEach(AIAccess.Ask.allCases) { Text($0.label).tag($0) } }
-                Toggle("Open maps when AI apps change them", isOn: $showsChanges)
+                Toggle("Open maps when AI apps change them", isOn: $showsChanges).disabled(!canShow)
             }
             .disabled(!isEnabled)
             Section {

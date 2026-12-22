@@ -82,6 +82,10 @@ import CryptoKit
         return try MapStore.read(file).root
     }
 
+    private func frontMatter(_ file: URL) throws -> FrontMatter {
+        try OpenMaps.find(file)?.document.frontMatter ?? MapStore.read(file).frontMatter
+    }
+
     /// Changes whenever a map's words, notes, tasks or order do. Folding doesn't count.
     static func revision(_ root: MindNode) -> String {
         var hash = SHA256()
@@ -128,7 +132,7 @@ import CryptoKit
     private func readMap(_ input: Input) throws -> JSON {
         let file = try find(input), root = try load(file)
         if try input.choice("format", ["topics", "markdown"]) == "markdown" {
-            return ["map": name(file), "revision": Self.revision(root), "markdown": MarkdownCodec.serialize(root)]
+            return ["map": name(file), "revision": Self.revision(root), "markdown": MarkdownCodec.serialize(root, frontMatter: try frontMatter(file))]
         }
         let path = try topic(input, "topic", in: root, required: false) ?? []
         return ["map": name(file), "revision": Self.revision(root),
@@ -204,7 +208,7 @@ import CryptoKit
         // Settings may have changed while the question was open.
         guard access().allows(ability) else { throw Problem(message: "This was turned off in Settings.") }
         guard maps().contains(file) else { throw Problem(message: "This map isn't shared anymore.") }
-        if access().showsChanges, OpenMaps.find(file) == nil { try await openMap(file) }
+        if access().opensChangedMaps, OpenMaps.find(file) == nil { try await openMap(file) }
 
         var touched: [UUID] = [], after: MindNode
         if let open = OpenMaps.find(file) {
@@ -319,7 +323,7 @@ import CryptoKit
         let map = MindNode(title: title, children: topics, note: note)
         try MapOpener.write(map, to: file)
         // Showing it is a separate ability from creating it.
-        if access().allows(.show), opens ?? access().showsChanges { try await openMap(file) }
+        if access().allows(.show), opens ?? access().opensChangedMaps { try await openMap(file) }
         return ["map": name(file), "revision": Self.revision(map), "topic": describe(map, [], depth: 100)]
     }
 

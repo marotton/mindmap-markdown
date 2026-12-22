@@ -55,6 +55,9 @@ struct AIAccess: Equatable {
 
     func allows(_ ability: Ability) -> Bool { isEnabled && abilities.contains(ability) }
 
+    /// Opening a map because it changed is still opening a map.
+    var opensChangedMaps: Bool { showsChanges && allows(.show) }
+
     func mustAsk(_ ability: Ability) -> Bool {
         switch ask {
         case .always: return ability.changesMaps
