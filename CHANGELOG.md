@@ -36,6 +36,10 @@ Based on the original version 1.0.4.
 - **Notes** on any topic (⇧⌘N), in a panel on the right. They're saved as paragraphs under the topic.
 - **Split and merge** topics: ⌥Return while renaming, and ⌘J to join a topic with the next one.
 - **Fold to a level** (⌥⌘1 to ⌥⌘3), and ⌥⌘0 to show everything.
+- **Links between maps.** `[[name]]` on a topic opens that map, or offers to create it (⌥⌘L).
+- **Search in all your maps.** ⌘K also finds topics and notes in the other maps in the same vault
+  or folder.
+- **Import** from OPML and FreeMind (⇧⌘O).
 - **PDF and OPML export**, next to PNG. OPML includes the inbox.
 - **Settings** (⌘,) for the theme, light or dark, the view, the file protections above and the
   existing window options. The protections are on unless you turn them off.

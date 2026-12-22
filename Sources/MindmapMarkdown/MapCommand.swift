@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing you can do to a map. The menu bar, the keyboard and the command palette all
 /// read the same list, so a command can't be in one and missing from another.
 struct MapCommand: Identifiable {
-    enum Group: Int, CaseIterable { case edit, branch, view, fold, filter, export }
+    enum Group: Int, CaseIterable { case edit, branch, link, view, fold, filter, export }
 
     let title: String
     let group: Group
@@ -52,6 +52,8 @@ struct MapMenu: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button("Import OPML or FreeMind…") { MapOpener.importFile() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
             Button("View Mermaid Charts…") { MermaidViewer.chooseFile() }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
         }
@@ -72,15 +74,17 @@ struct CommandPalette: View {
     struct Entry: Identifiable { let id: String; let title: String; let detail: String; let run: () -> Void }
 
     let entries: [Entry]
+    /// Matches from other maps, already searched, shown last.
+    var found: [Entry] = []
     @Binding var query: String
     @Binding var highlighted: Int
     let close: () -> Void
 
     var body: some View {
-        let hits = MapCommand.rank(query, entries.map(\.title)).prefix(60).map { entries[$0] }
+        let hits = MapCommand.rank(query, entries.map(\.title)).prefix(60).map { entries[$0] } + found
         let row = min(max(highlighted, 0), max(hits.count - 1, 0))
         VStack(spacing: 0) {
-            CommandField(text: $query, placeholder: "Find a command or topic", onSubmit: {
+            CommandField(text: $query, placeholder: "Find a command, or a topic in any map", onSubmit: {
                 guard hits.indices.contains(row) else { return }
                 close()
                 hits[row].run()
@@ -98,7 +102,7 @@ struct CommandPalette: View {
                                 HStack {
                                     Text(entry.title).lineLimit(1)
                                     Spacer()
-                                    Text(entry.detail).foregroundStyle(.secondary)
+                                    Text(entry.detail).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(i == row ? Color.primary.opacity(0.12) : .clear))

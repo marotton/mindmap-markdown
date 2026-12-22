@@ -1,0 +1,53 @@
+import Foundation
+
+/// A `[[link]]` in a topic, written the way Obsidian writes them: `[[name]]`,
+/// `[[folder/name]]`, `[[name#heading]]` or `[[name|shown text]]`.
+struct MapLink: Equatable {
+    let target: String         // "name" or "folder/name"
+    let shown: String
+
+    private static let pattern = try! NSRegularExpression(pattern: #"\[\[([^\[\]|#\n]+)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]+))?\]\]"#)
+
+    static func find(in text: String) -> [MapLink] { matches(text).map(\.link) }
+
+    /// The text with each link replaced by the words it shows.
+    static func display(_ text: String) -> String {
+        var out = "", from = text.startIndex
+        for (link, range) in matches(text) {
+            out += text[from..<range.lowerBound] + link.shown
+            from = range.upperBound
+        }
+        return out + text[from...]
+    }
+
+    private static func matches(_ text: String) -> [(link: MapLink, range: Range<String.Index>)] {
+        pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { m in
+            guard let whole = Range(m.range, in: text), let name = Range(m.range(at: 1), in: text) else { return nil }
+            var target = text[name].trimmingCharacters(in: .whitespaces)
+            if target.lowercased().hasSuffix(".md") { target = String(target.dropLast(3)) }
+            guard !target.isEmpty, !target.split(separator: "/").contains("..") else { return nil }
+            let shown = Range(m.range(at: 3), in: text).map { text[$0].trimmingCharacters(in: .whitespaces) } ?? ""
+            return (MapLink(target: target, shown: shown.isEmpty ? (target as NSString).lastPathComponent : shown), whole)
+        }
+    }
+
+    /// The file a link points to: next to the current map first, then anywhere in the library.
+    /// Like Obsidian, only the name has to match, in any case.
+    func resolve(from file: URL?, in files: [URL]) -> URL? {
+        let wanted = target.lowercased() + ".md"
+        func matches(_ url: URL) -> Bool {
+            let path = url.path.precomposedStringWithCanonicalMapping.lowercased()
+            return path.hasSuffix("/" + wanted.precomposedStringWithCanonicalMapping)
+        }
+        let hits = files.filter(matches)
+        if let folder = file?.deletingLastPathComponent().standardizedFileURL.path,
+           let near = hits.first(where: { $0.deletingLastPathComponent().standardizedFileURL.path == folder }) { return near }
+        return hits.min { ($0.pathComponents.count, $0.path) < ($1.pathComponents.count, $1.path) }
+    }
+}
+
+extension MindNode {
+    /// What the map shows for a topic: no task box, and links as plain words.
+    var shown: String { MapLink.display(label) }
+    var links: [MapLink] { MapLink.find(in: label) }
+}

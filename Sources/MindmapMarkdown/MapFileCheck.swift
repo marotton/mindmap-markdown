@@ -38,6 +38,11 @@ enum MapFileCheck {
         ])
     }
 
+    static func isMarked(_ text: String) -> Bool {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+        return frontMatterEnd(lines).map { isMindmap(lines[1..<$0]) } ?? false
+    }
+
     private static func frontMatterEnd(_ lines: [String]) -> Int? {
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
         return lines.indices.dropFirst().first {
