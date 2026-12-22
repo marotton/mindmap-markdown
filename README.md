@@ -22,6 +22,8 @@
 >   and leaves the file untouched.
 > - It keeps task boxes (`[ ]` and `[x]`) instead of removing them.
 >
+> See the [changelog](CHANGELOG.md) for everything that differs from the original.
+>
 > There are no downloads for this fork; [build it yourself](#install--the-easy-way-download).
 > The download links below are for the original app, which doesn't have these changes.
 
