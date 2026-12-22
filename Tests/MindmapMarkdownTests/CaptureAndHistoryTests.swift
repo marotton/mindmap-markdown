@@ -67,6 +67,22 @@ final class CaptureAndHistoryTests: XCTestCase {
         XCTAssertEqual(MarkdownCodec.parse(try text(map)).inbox.map(\.title), ["don't lose me"])
     }
 
+    @MainActor func testTypingOrReturnWhileSavingIsSafe() async throws {
+        let map = try file("m.md", "---\ntype: mindmap\n---\n# M\n")
+        UserDefaults.standard.setVolatileDomain([Capture.fileKey: map.path], forName: UserDefaults.argumentDomain)
+        defer { UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
+        let panel = CapturePanel()
+        panel.text = "one"
+        let first = Task { await panel.submit() }, again = Task { await panel.submit() }
+        await Task.yield()
+        panel.text = "two"
+        await first.value; await again.value
+        XCTAssertEqual(panel.text, "two", "new words stay in the box")
+        await panel.submit()
+        XCTAssertEqual(panel.text, "")
+        XCTAssertEqual(MarkdownCodec.parse(try text(map)).inbox.map(\.title), ["one", "two"])
+    }
+
     // MARK: Printing
 
     @MainActor func testPrintoutIsLightTrimmedAndFitsThePage() throws {

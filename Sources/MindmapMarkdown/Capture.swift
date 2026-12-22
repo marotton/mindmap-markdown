@@ -189,14 +189,19 @@ enum Capture {
 
     func close() { panel?.orderOut(nil) }
 
-    /// The text is cleared only once it's stored.
+    private var isSaving = false
+
+    /// The text is cleared only once it's stored. Anything typed meanwhile stays, with the panel.
     func submit() async {
         let thought = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !thought.isEmpty, let file = Capture.file else { return }
+        guard !isSaving, !thought.isEmpty, let file = Capture.file else { return }
+        isSaving = true          // a second Return must not store it twice
+        defer { isSaving = false }
         do {
             try await Capture.add(thought, to: file)
-            if text.trimmingCharacters(in: .whitespacesAndNewlines) == thought { text = "" }
             problem = nil
+            guard text.trimmingCharacters(in: .whitespacesAndNewlines) == thought else { return }
+            text = ""
             close()
         } catch {
             NSLog("Mindmap Markdown: capture failed: \(error.localizedDescription)")
