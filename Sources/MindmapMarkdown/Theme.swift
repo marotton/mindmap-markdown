@@ -78,6 +78,14 @@ struct Theme: Equatable {
     func branch(_ i: Int) -> Color { branches[((i % branches.count) + branches.count) % branches.count] }
 }
 
+/// A folder that ships with the app. `build.sh` copies it into the bundle; `swift run` and
+/// tests use the package's copy.
+func resourceFolder(_ name: String) -> URL {
+    Bundle.main.url(forResource: name, withExtension: nil)
+        ?? Bundle.module.url(forResource: name, withExtension: nil)
+        ?? Bundle.module.bundleURL.appendingPathComponent(name)
+}
+
 /// The themes that ship with the app.
 enum ThemeLibrary {
     static let defaultID = "signal"
@@ -90,12 +98,7 @@ enum ThemeLibrary {
         return theme
     }
 
-    /// `build.sh` copies the folder into the app; `swift run` and tests use the package's copy.
-    static var folder: URL {
-        if let url = Bundle.main.url(forResource: "Themes", withExtension: nil) { return url }
-        return Bundle.module.url(forResource: "Themes", withExtension: nil)
-            ?? Bundle.module.bundleURL.appendingPathComponent("Themes")
-    }
+    static var folder: URL { resourceFolder("Themes") }
 
     /// Unreadable themes are skipped and logged, so one bad file can't stop the app.
     static func load(from folder: URL) -> [ThemeFile] {
