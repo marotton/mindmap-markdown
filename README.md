@@ -14,6 +14,21 @@
 
 ---
 
+> **This is a fork** of [binhphuong-ab/mindmap-markdown](https://github.com/binhphuong-ab/mindmap-markdown).
+> It adds protection for your other notes:
+>
+> - It only opens files marked `type: mindmap` in the front matter.
+> - It refuses maps holding content it can't keep, such as code blocks, tables and paragraphs,
+>   and leaves the file untouched.
+> - It keeps task boxes (`[ ]` and `[x]`) instead of removing them.
+>
+> See the [changelog](CHANGELOG.md) for everything that differs from the original.
+>
+> There are no downloads for this fork; [build it yourself](#install--the-easy-way-download).
+> The download links below are for the original app, which doesn't have these changes.
+
+---
+
 ## What is it?
 
 A **mind map** is a picture of your thoughts: one big idea in the middle, with related ideas
@@ -96,7 +111,8 @@ lines under it are its ideas. Indenting a `-` line puts it *under* the one above
 in Notes, Obsidian, GitHub or any Markdown viewer and it looks like tidy notes with headings.
 
 You can also write a map by hand in any text editor and open it in Mindmap Markdown. Plain
-bullet lists work too.
+bullet lists work too. It needs `type: mindmap` in the block at the top, as shown above, and
+should hold only headings and bullets.
 
 ---
 
@@ -148,7 +164,7 @@ changes), it takes four commands you copy and paste.
 3. **Download the source code.** Copy these two lines into Terminal and press **Return**:
 
    ```bash
-   git clone https://github.com/binhphuong-ab/mindmap-markdown.git
+   git clone https://github.com/marotton/mindmap-markdown.git
    cd mindmap-markdown
    ```
 

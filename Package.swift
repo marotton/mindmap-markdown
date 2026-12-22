@@ -5,6 +5,7 @@ let package = Package(
     name: "MindmapMarkdown",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "MindmapMarkdown", path: "Sources/MindmapMarkdown")
+        .executableTarget(name: "MindmapMarkdown", path: "Sources/MindmapMarkdown"),
+        .testTarget(name: "MindmapMarkdownTests", dependencies: ["MindmapMarkdown"])
     ]
 )
