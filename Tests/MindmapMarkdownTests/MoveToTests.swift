@@ -52,6 +52,7 @@ import XCTest
         let map = n("M", [n("A", [n("Food")]), n("B", [n("Food")]), n("y")]), places = BranchMover.places(in: [(a, map)], matching: "food"), y = BranchMover.places(in: [(a, map)], matching: "y")[0]
         XCTAssertEqual(places.map { $0.find(in: map) }, [[0, 0], [1, 0]]); XCTAssertEqual(y.find(in: n("M", [n("y"), n("A")])), [0]); XCTAssertNil(y.find(in: n("M")))
         XCTAssertNil(places[0].find(in: n("M", [map.children[1], map.children[0]])), "that would be the one under B")
+        XCTAssertNil(places[0].find(in: n("M", [n("A"), map.children[1]])), "the one under A is gone")
     }
 
     func testToAMapThatIsClosed() throws {
@@ -163,6 +164,7 @@ import XCTest
         XCTAssertEqual(OpenTasks.place(of: items[1], in: twins), [1]); XCTAssertNil(OpenTasks.place(of: items[1], in: n("M", [n("[ ] x"), n("z", [n("[ ] x")])])), "either could be meant")
         let notes = [MindNode(title: "[ ] x", note: "first"), MindNode(title: "[ ] x", note: "second")], listed = OpenTasks.groups(in: [(f, n("M", notes))]).flatMap(\.items)
         XCTAssertEqual(OpenTasks.place(of: listed[0], in: n("M", notes)), [0]); XCTAssertNil(OpenTasks.place(of: listed[0], in: n("M", notes.reversed())), "that would be the other one")
+        XCTAssertNil(OpenTasks.place(of: listed[0], in: n("M", [notes[1]])), "the first is gone")
         XCTAssertEqual(OpenTasks.place(of: items[2], in: n("M", [n("[x] y"), n("[ ] y")])), [1], "not the one that's done")
     }
 }

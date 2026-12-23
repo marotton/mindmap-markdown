@@ -111,11 +111,11 @@ import Foundation
 }
 
 extension MindNode {
-    /// Where a topic from an earlier look at this map is now. When several fit, it's only the one at the
-    /// same place, and only if what's above and below it is the same too. Otherwise it's unclear which is meant.
+    /// Where a topic from an earlier look at this map is now. When several fit, or did then, it's only the one at
+    /// the same place, and only if what's above and below it is the same too. Otherwise it's unclear which is meant.
     func path(of topic: MindNode, from earlier: MindNode, at place: [Int], where fits: (MindNode) -> Bool) -> [Int]? {
         let all = paths(where: fits)
-        if all.count == 1 { return all[0] }
+        if all.count == 1, earlier.paths(where: fits).count == 1 { return all[0] }
         guard all.contains(place) else { return nil }
         func above(_ map: MindNode) -> [String] { place.indices.dropFirst().map { map.node(at: Array(place.prefix($0)))?.shown ?? "" } }
         func isSame(_ a: MindNode, _ b: MindNode) -> Bool {
