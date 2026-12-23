@@ -24,14 +24,14 @@ import XCTest
         for x in stride(from: 260, to: 1190, by: 24) { for y in stride(from: 200, to: 500, by: 18) {
             if let m = menu(at: CGPoint(x: x, y: y)) { let t = m.items.filter { !$0.isSeparatorItem }.map(\.title); if !menus.contains(t) { menus.append(t); places[t] = CGPoint(x: x, y: y) } }
         } }
-        XCTAssertTrue(menus.contains(["Make Task", "Mark as Done", "Rename", "Add Note", "Delete"]), "\(menus)")
-        XCTAssertTrue(menus.contains(["Remove Checkbox", "Mark as Done", "Rename", "Add Note", "Delete"]))
-        XCTAssertTrue(menus.contains(["Make Task", "Mark as Done", "Rename", "Edit Note", "Delete"])); XCTAssertTrue(menus.contains(["Rename", "Add Note"]), "the center")
+        XCTAssertTrue(menus.contains(["Make Task", "Mark as Done", "Due Date", "Rename", "Add Note", "Move to…", "Delete"]), "\(menus)")
+        XCTAssertTrue(menus.contains(["Remove Checkbox", "Mark as Done", "Due Date", "Rename", "Add Note", "Move to…", "Delete"]))
+        XCTAssertTrue(menus.contains(["Make Task", "Mark as Done", "Due Date", "Rename", "Edit Note", "Move to…", "Delete"])); XCTAssertTrue(menus.contains(["Rename", "Add Note"]), "the center")
 
         func choose(_ title: String, _ kind: [String]) throws {
             let m = try XCTUnwrap(menu(at: try XCTUnwrap(places[kind]))); m.performActionForItem(at: try XCTUnwrap(m.items.firstIndex { $0.title == title })); settle()
         }
-        let plain = ["Make Task", "Mark as Done", "Rename", "Add Note", "Delete"], task = ["Remove Checkbox", "Mark as Done", "Rename", "Add Note", "Delete"]
+        let plain = ["Make Task", "Mark as Done", "Due Date", "Rename", "Add Note", "Move to…", "Delete"], task = ["Remove Checkbox", "Mark as Done", "Due Date", "Rename", "Add Note", "Move to…", "Delete"]
         func titles() -> [String] { doc.root.children.map(\.title) }
         // Topics move a little when a checkbox appears, so each choice is made from the start.
         let start = doc.root
@@ -49,6 +49,11 @@ import XCTest
         try choose("Remove Checkbox", task); XCTAssertEqual(titles(), ["A", "B", "C"]); reset()
         ui.selection = start.children[0].id; settle(); ui.extra = [start.children[1].id]; settle()
         try choose("Make Task", plain); XCTAssertEqual(titles(), ["[ ] A", "[ ] B", "C"]); reset()
+        let dates = try XCTUnwrap(menu(at: try XCTUnwrap(places[plain]))?.items.first { $0.title == "Due Date" }?.submenu)
+        dates.delegate?.menuNeedsUpdate?(dates); XCTAssertEqual(dates.items.map(\.title), ["Today", "Tomorrow", "Next Week", "Other Date…"])
+        dates.performActionForItem(at: 1); settle()
+        XCTAssertEqual(titles(), ["[ ] A 📅 " + DueDate.today.adding(.day, 1).iso, "[ ] B", "C"], "a date makes it a task"); reset()
+        try choose("Move to…", plain); XCTAssertEqual(ui.moving, [start.children[0].id]); XCTAssertTrue(ui.showPalette); ui.showPalette = false; ui.moving = nil; settle()
         try choose("Rename", plain); XCTAssertEqual(ui.editing, start.children[0].id)
         XCTAssertFalse(window.isVisible)
     }

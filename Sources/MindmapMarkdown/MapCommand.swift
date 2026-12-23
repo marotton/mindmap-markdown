@@ -83,6 +83,7 @@ struct CommandPalette: View {
     let entries: [Entry]
     /// Matches from other maps, already searched, shown last.
     var found: [Entry] = []
+    var placeholder = "Find a command, or a topic in any map"
     @Binding var query: String
     @Binding var highlighted: Int
     let close: () -> Void
@@ -91,7 +92,7 @@ struct CommandPalette: View {
         let hits = MapCommand.rank(query, entries.map(\.title)).prefix(60).map { entries[$0] } + found
         let row = min(max(highlighted, 0), max(hits.count - 1, 0))
         VStack(spacing: 0) {
-            CommandField(text: $query, placeholder: "Find a command, or a topic in any map", onSubmit: {
+            CommandField(text: $query, placeholder: placeholder, onSubmit: {
                 guard hits.indices.contains(row) else { return }
                 close()
                 hits[row].run()

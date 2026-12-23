@@ -185,6 +185,7 @@ import CryptoKit
         var out: JSON = ["id": Self.id(path), "title": n.label]
         if !n.note.isEmpty { out["note"] = n.note }
         if let done = n.isDone { out["done"] = done }
+        if let due = n.due { out["due"] = due.iso }
         let lines = n.connections.compactMap { c in ends[c.target].map { c.label.isEmpty ? ["to": $0] : ["to": $0, "label": c.label] } }
         if !lines.isEmpty { out["lines"] = lines }
         // Private topics are left out. The others keep their numbers, so the ids still fit the map.
@@ -282,6 +283,7 @@ import CryptoKit
                         var hit: JSON = ["map": name(file), "id": Self.id(path), "title": n.shown]
                         if !above.isEmpty { hit["under"] = above.joined(separator: " > ") }
                         if let done = n.isDone { hit["done"] = done }
+                        if let due = n.due { hit["due"] = due.iso }
                         if !n.note.isEmpty { hit["note"] = Self.excerpt(n.note, around: first) }
                         list.append(hit)
                     }
@@ -938,7 +940,7 @@ import CryptoKit
              properties: ["changed_since": text("Only maps changed on or after this day, such as 2026-12-22. Newest first."),
                           "sort": text("name (default) or recent.", ["name", "recent"]), "limit": whole("How many at most. Normally 200.")]),
         Tool(name: "read_map", title: "Read a map", ability: .read,
-             description: "Returns a map's topics with their ids, notes and tasks, and the revision needed to change it. Unsorted thoughts are under a branch called Inbox.",
+             description: "Returns a map's topics with their ids, notes, tasks and due dates, and the revision needed to change it. Unsorted thoughts are under a branch called Inbox.",
              properties: ["map": map, "topic": text("Read only this topic id and what's under it."), "depth": whole("How many levels to include."),
                           "format": text("topics (default) has ids. The others are text: markdown is the file, list a plain nested list, and mermaid and opml are for other apps.",
                                          ["topics", "markdown", "list", "mermaid", "opml"])]),
@@ -968,7 +970,7 @@ import CryptoKit
         Tool(name: "create_map", title: "Create a map", ability: .create, description: "Makes a new map file in the shared folder. Never replaces a file.",
              properties: ["name": text("The map's name, which is also its center and file name."), "folder": text("Folder inside the shared one."),
                           "note": text("Note for the center."), "topics": topicList, "text": outline, "open": yes("Show it when done.")], required: ["name"]),
-        Tool(name: "add_topics", title: "Add topics", ability: .add, description: "Adds topics under a topic. Use parent \"0\" for new main branches.",
+        Tool(name: "add_topics", title: "Add topics", ability: .add, description: "Adds topics under a topic. Use parent \"0\" for new main branches. A due date goes at the end of the title, as 📅 2026-12-31.",
              properties: ["map": map, "revision": revision, "parent": text("Topic id to add under."), "topics": topicList, "text": outline, "position": position, "reason": reason],
              required: ["revision", "parent"]),
         Tool(name: "capture", title: "Add loose thoughts", ability: .add,
@@ -992,7 +994,7 @@ import CryptoKit
         Tool(name: "withdraw_changes", title: "Take back changes", ability: .add,
              description: "Takes back all your changes to a map that are still waiting for the person. What they already kept stays.",
              properties: ["map": map], idempotent: true, orElse: [.edit, .delete]),
-        Tool(name: "edit_topic", title: "Edit a topic", ability: .edit, description: "Changes a topic's title, note or task state. What you leave out stays as it is.",
+        Tool(name: "edit_topic", title: "Edit a topic", ability: .edit, description: "Changes a topic's title, note or task state. What you leave out stays as it is. To set a due date, end the title with 📅 2026-12-31. A new title without one keeps the old date.",
              properties: ["map": map, "revision": revision, "topic": text("Topic id."), "title": text("New title."),
                           "note": text("New note, replacing the old one. Empty removes it."),
                           "task": text("done, not_done, or none to make it an ordinary topic.", ["done", "not_done", "none"]), "reason": reason],

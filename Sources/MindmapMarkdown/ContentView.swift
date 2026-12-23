@@ -96,7 +96,7 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { ui.filterDraft != nil }, set: { if !$0 { ui.filterDraft = nil } })) { filterEditor }
         .overlay { if let show = ui.presentation { PresentationView(show: show, theme: theme, tints: tints, end: endPresentation).ignoresSafeArea() } }
         .toolbar(ui.presentation == nil ? .automatic : .hidden, for: .windowToolbar)
-        .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32) } }
+        .overlay(alignment: .top) { if ui.showPalette { palette.padding(.top, topBar + 32).onAppear { index.refresh(for: fileURL) } } }
         .focusedSceneValue(\.mapCommands, MapCommands(list: commands, print: printMap, openPalette: openPalette))
         .toolbar { toolbar }
         .inspector(isPresented: Binding(get: { ui.side != nil }, set: { if !$0 { closeSide() } })) {
@@ -179,6 +179,8 @@ struct ContentView: View {
             guard let url = note.object as? URL, url == fileURL?.standardizedFileURL else { return }
             if let path = MapOpener.takeTopic(for: url) { reveal(path) }
         }
+        // "Today" and "Tomorrow" mean other days after midnight.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in ui.objectWillChange.send() }
         .onChange(of: autoHideToolbar) { _, on in ui.chrome.enabled = on }
         .onChange(of: root.label) { _, title in
             if nameFileAfterRoot { FileNameSync.sync(window: ui.window, title: title) }
@@ -461,6 +463,9 @@ struct ContentView: View {
         // Each does what it says to all of them, whatever each one was before.
         case .setTask(let isTask): changePicked("Change Task") { $0.setDone(isTask ? $0.isDone ?? false : nil) }
         case .setDone(let done): changePicked(done ? "Mark as Done" : "Mark as Not Done") { $0.setDone(done) }
+        case .setDue(let due): setDue(due)
+        case .askDue: askDue()
+        case .move: openMove(); return
         case .rename: startEditing(id); return
         case .note: editNote(); return
         case .delete: deleteSelected()
@@ -551,7 +556,9 @@ struct ContentView: View {
         }
         var next: UUID?
         func write(_ map: inout MindNode) {
-            map.update(id) { $0.setLabel(parts.first) }
+            // The center is the map's name, not a task, so "@friday" stays part of it.
+            let isPlain = id == map.id || !parts.rest.isEmpty
+            map.update(id) { if isPlain { $0.setLabel(parts.first) } else { $0.setTyped(parts.first) } }
             if !parts.rest.isEmpty { next = map.split(id, first: parts.first, rest: parts.rest) }
         }
         defer { if let next { ui.selection = next } }
@@ -1074,6 +1081,91 @@ struct ContentView: View {
         document.apply(done ? "Reopen Task" : "Complete Task", undo: undoManager) { $0.update(id) { $0.setDone(!done) } }
     }
 
+    private func setDue(_ due: DueDate?) {
+        changePicked(due == nil ? "Remove Due Date" : "Set Due Date") { $0.setDue(due) }
+    }
+
+    /// Asks again until it's a day or the person gives up.
+    private func askDue() {
+        let topics = picked.compactMap { shown.find($0) }.filter { !$0.label.isEmpty }
+        guard let first = topics.first else { NSSound.beep(); return }
+        var text = first.due?.iso ?? "", wrong = false
+        while true {
+            let alert = NSAlert(), field = NSTextField(string: text)
+            alert.messageText = wrong ? "“\(text)” isn’t a date." : topics.count == 1 ? "When is “\(first.shown)” due?" : "When are these \(topics.count) topics due?"
+            alert.informativeText = "Type a day, such as friday, dec 31 or in 2 weeks. Leave it empty for no date."
+            field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+            alert.accessoryView = field
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty { setDue(nil); return }
+            if let due = DueDate(typed: text) { setDue(due); return }
+            wrong = true
+        }
+    }
+
+    // MARK: Moving to another place
+
+    private func openMove() {
+        guard !picked.isEmpty else { NSSound.beep(); return }
+        commitNote()
+        openPalette()
+        ui.moving = picked
+    }
+
+    private func move(_ ids: [UUID], under parent: UUID) {
+        document.adopt(ids + [parent], undo: undoManager)
+        guard root.find(parent) != nil, root.canMove(ids, under: parent) else { NSSound.beep(); return }
+        document.apply(ids.count == 1 ? "Move Topic" : "Move Topics", undo: undoManager) { $0.move(ids, under: parent, before: nil) }
+        ui.extra = []
+        if let first = ids.first { reveal(first) }
+    }
+
+    private func move(_ ids: [UUID], to place: BranchMover.Place) {
+        commitNote()
+        let next = ids.first.flatMap { shown.parentID(of: $0) }
+        document.adopt(ids, undo: undoManager)
+        do {
+            try BranchMover.move(ids, in: document, undo: undoManager, to: place)
+            ui.extra = []
+            ui.selection = next.flatMap { root.find($0)?.id } ?? root.id
+        } catch {
+            NSLog("Mindmap Markdown: couldn't move to \(place.file.lastPathComponent): \(error.localizedDescription)")
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// Everywhere the topics can go: in this map first, then in the others.
+    private func movePalette(_ ids: [UUID]) -> some View {
+        let map = shown.arranged, query = ui.paletteQuery, isSearching = !query.allSatisfy(\.isWhitespace)
+        let parents = Set(ids.compactMap { map.parentID(of: $0) })
+        var here: [CommandPalette.Entry] = []
+        func visit(_ n: MindNode, _ above: String, _ depth: Int) {
+            guard !ids.contains(n.id), isSearching || depth < 2 else { return }
+            if !n.shown.isEmpty, parents != [n.id] {
+                here.append(.init(id: n.id.uuidString, title: n.shown, detail: above) { move(ids, under: n.id) })
+            }
+            n.children.forEach { visit($0, n.shown, depth + 1) }
+        }
+        visit(map, "Center of this map", 0)
+        let live = OpenMaps.roots, own = fileURL.map(OpenMaps.key)
+        let maps = index.maps.filter { OpenMaps.key($0.file) != own }.map { (file: $0.file, root: live[OpenMaps.key($0.file)] ?? $0.root) }
+        let places = BranchMover.places(in: maps, matching: query).map { place in
+            CommandPalette.Entry(id: place.id, title: place.title, detail: place.detail) { move(ids, to: place) }
+        }
+        let what = ids.count == 1 ? "“\(String((map.find(ids[0])?.shown ?? "").prefix(30)))”" : "\(ids.count) topics"
+        return CommandPalette(entries: here, found: places, placeholder: "Move \(what) to a topic or another map", query: $ui.paletteQuery, highlighted: $ui.paletteRow, close: closePalette)
+    }
+
+    private func closePalette() {
+        ui.showPalette = false
+        ui.moving = nil
+        canvasFocused = true
+    }
+
     // MARK: Brain dump
 
     /// Where a filed thought goes: the selected topic, or the center.
@@ -1087,7 +1179,7 @@ struct ContentView: View {
     private func addThought() {
         let text = ui.thought.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        document.apply("Add Thought", undo: undoManager) { $0.addToInbox(MindNode(title: text)) }
+        document.apply("Add Thought", undo: undoManager) { $0.addToInbox(MindNode(typed: text)) }
         ui.thought = ""
     }
 
@@ -1179,6 +1271,9 @@ struct ContentView: View {
                        enabled: topic != nil, run: toggleTask),
             MapCommand(title: topic?.isDone == true ? "Mark as Not Done" : "Mark as Done", group: .edit, key: key(.return),
                        enabled: topic?.isDone != nil || many, run: toggleDonePicked),
+            MapCommand(title: "Set Due Date…", group: .edit, key: key("l", [.command, .shift]), enabled: topic?.label.isEmpty == false || many, run: askDue),
+            MapCommand(title: "Remove Due Date", group: .edit, enabled: topic?.due != nil) { setDue(nil) },
+            MapCommand(title: "Move to…", group: .edit, key: key("k", [.command, .shift]), enabled: topic != nil || many, run: openMove),
             MapCommand(title: "Rename Topic", group: .edit, enabled: node != nil) { if let id = ui.selection { startEditing(id) } },
             MapCommand(title: node?.note.isEmpty == false ? "Edit Note" : "Add Note", group: .edit, key: key("n", [.command, .shift]),
                        enabled: node != nil, run: editNote),
@@ -1292,11 +1387,15 @@ struct ContentView: View {
     private func openPalette() {
         ui.paletteQuery = ""
         ui.paletteRow = 0
+        ui.moving = nil
         ui.showPalette = true
-        index.refresh(for: fileURL)
     }
 
-    private var palette: some View {
+    @ViewBuilder private var palette: some View {
+        if let ids = ui.moving { movePalette(ids) } else { commandPalette }
+    }
+
+    private var commandPalette: some View {
         let actions = commands.filter(\.enabled).map {
             CommandPalette.Entry(id: $0.title, title: $0.title, detail: $0.shortcutText, run: $0.run)
         }
@@ -1316,10 +1415,7 @@ struct ContentView: View {
                 }
             }
         }
-        return CommandPalette(entries: actions + topics, found: others, query: $ui.paletteQuery, highlighted: $ui.paletteRow) {
-            ui.showPalette = false
-            canvasFocused = true
-        }
+        return CommandPalette(entries: actions + topics, found: others, query: $ui.paletteQuery, highlighted: $ui.paletteRow, close: closePalette)
     }
 
     /// Selects a topic, unfolding whatever hides it. A loose thought isn't on the map, so it's
@@ -1691,6 +1787,8 @@ final class EditorUIState: ObservableObject {
     @Published var showPalette = false
     @Published var paletteQuery = ""
     @Published var paletteRow = 0
+    /// The topics to move, while the palette asks where to.
+    @Published var moving: [UUID]?
     var didOpen = false
     @Published var viewports: [Pane: CGSize] = [:]
     var viewport: CGSize { viewports[pane] ?? .zero }

@@ -54,7 +54,8 @@ struct MapCanvas: View {
                          isDropTarget: node.id == dropTarget, tint: tints[node.id], mark: marks[node.id],
                          hideText: node.id == editing,
                          toggleDone: actions.map { a in { a.toggleDone(node.id) } },
-                         openNote: actions.map { a in { a.openNote(node.id) } }, openLink: actions?.openLink)
+                         openNote: actions.map { a in { a.openNote(node.id) } }, openLink: actions?.openLink,
+                         askDue: actions.map { a in { a.menu(node.id, .askDue) } })
                     .frame(width: node.frame.width, height: node.frame.height)
                     .modifier(NodeInteraction(node: node, actions: actions))
                     .offset(drag?.id == node.id ? drag!.offset : .zero)
@@ -257,6 +258,7 @@ struct NodeView: View {
     var toggleDone: (() -> Void)? = nil
     var openNote: (() -> Void)? = nil
     var openLink: ((MapLink) -> Void)? = nil
+    var askDue: (() -> Void)? = nil
 
     private var textColor: Color {
         switch node.depth {
@@ -270,6 +272,8 @@ struct NodeView: View {
         default: return node.isDone == true ? theme.muted : theme.text
         }
     }
+
+    private var dueColor: Color { node.depth == 1 ? textColor : node.isOverdue ? theme.text : theme.muted }
 
     /// Tags are quieter than the words around them.
     private var text: AttributedString {
@@ -300,6 +304,7 @@ struct NodeView: View {
 
     private var spoken: String {
         [node.label, node.isDone.map { $0 ? "done" : "to do" },
+         node.due.map { (node.isOverdue ? "overdue, " : "due ") + $0 },
          node.progress.map { $0.replacingOccurrences(of: "/", with: " of ") + " tasks done" },
          mark.map { $0 == .removed ? "suggested for deletion by an AI app" : "changed by an AI app" }, node.note.isEmpty ? nil : "has a note",
          node.links.isEmpty ? nil : "links to " + node.links.map(\.shown).joined(separator: " and ")]
@@ -318,6 +323,17 @@ struct NodeView: View {
             .multilineTextAlignment(node.depth <= 1 ? .center : .leading)
             .frame(width: node.textSize.width, height: node.textSize.height,
                    alignment: node.depth <= 1 ? .center : .leading)
+            if let due = node.due {
+                HStack(spacing: NodeStyle.dueGap) {
+                    Image(systemName: node.isOverdue ? "exclamationmark.circle.fill" : "calendar").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(node.isOverdue && !(node.depth == 1 && theme.look.file.fillsBranches) ? SavedFilter.Tint.red.color(dark: theme.isDark) : dueColor)
+                        .frame(width: NodeStyle.checkbox, height: NodeStyle.checkbox)
+                    Text(due).font(Font(theme.look.progressFont as CTFont)).fixedSize().foregroundStyle(dueColor)
+                }
+                .contentShape(Rectangle().inset(by: -4))
+                .highPriorityGesture(TapGesture().onEnded { askDue?() }, including: askDue == nil ? .none : .all)
+                .help(node.isOverdue ? "Overdue. Click to change the date." : "Due date. Click to change it.")
+            }
             if let link = node.links.first {
                 Image(systemName: "arrow.up.right.square").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(node.depth <= 1 ? textColor : theme.branch(node.branch))
@@ -416,7 +432,7 @@ struct FoldBadge: View {
 
 /// What a right-click on a topic offers.
 struct TopicMenu: View {
-    enum Choice: Equatable { case setTask(Bool), setDone(Bool), rename, note, delete }
+    enum Choice: Equatable { case setTask(Bool), setDone(Bool), setDue(DueDate?), askDue, rename, note, move, delete }
 
     let node: LaidOutNode
     let choose: (Choice) -> Void
@@ -426,14 +442,31 @@ struct TopicMenu: View {
             Button(node.isDone == nil ? "Make Task" : "Remove Checkbox") { choose(.setTask(node.isDone == nil)) }
             // On a topic that isn't a task yet, this makes it one that's done.
             Button(node.isDone == true ? "Mark as Not Done" : "Mark as Done") { choose(.setDone(node.isDone != true)) }
+            Menu("Due Date") { DueMenu(hasDate: node.due != nil, set: { choose(.setDue($0)) }, ask: { choose(.askDue) }) }
             Divider()
         }
         Button("Rename") { choose(.rename) }
         Button(node.note.isEmpty ? "Add Note" : "Edit Note") { choose(.note) }
         if node.depth > 0 {
+            Button("Move to…") { choose(.move) }
             Divider()
             Button("Delete", role: .destructive) { choose(.delete) }
         }
+    }
+}
+
+/// Days to choose from, for one or more tasks.
+struct DueMenu: View {
+    let hasDate: Bool
+    let set: (DueDate?) -> Void
+    let ask: () -> Void
+
+    var body: some View {
+        Button("Today") { set(.today) }
+        Button("Tomorrow") { set(DueDate.today.adding(.day, 1)) }
+        Button("Next Week") { set(DueDate.today.nextWeek) }
+        Button("Other Date…", action: ask)
+        if hasDate { Divider(); Button("No Date") { set(nil) } }
     }
 }
 

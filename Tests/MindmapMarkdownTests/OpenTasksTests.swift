@@ -55,7 +55,7 @@ import XCTest
     func testTheWindow() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: folder) }
-        for (name, body) in [("Garden", "## Beds\n\n- [ ] Order seeds #buy\n- [x] Dig\n- [ ] Build the frame for the second raised bed next to the shed\n"), ("Trip", "## Before\n\n- Papers\n  - [ ] Renew passport\n")] {
+        for (name, body) in [("Garden", "## Beds\n\n- [ ] Order seeds #buy 📅 \(DueDate.today.adding(.day, -2).iso)\n- [ ] Water the pots 📅 \(DueDate.today.iso)\n- [x] Dig\n- [ ] Build the frame for the second raised bed next to the shed\n"), ("Trip", "## Before\n\n- Papers\n  - [ ] Renew passport 📅 \(DueDate.today.adding(.day, 4).iso)\n")] {
             try "---\ntype: mindmap\n---\n# \(name)\n\n\(body)".write(to: folder.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
         }
         let model = OpenTasksModel(); model.live = { [:] }; model.refresh(near: folder.appendingPathComponent("Trip.md")); await model.finish()
@@ -66,6 +66,10 @@ import XCTest
         let f = try XCTUnwrap(field(w.contentView!)), editor = try XCTUnwrap(f.currentEditor() as? NSTextView, "the field has the keyboard")
         for key in [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertNewline(_:))] { editor.doCommand(by: key) }
         XCTAssertEqual(opened, ["Renew passport"])
+        // ⌘Return marks the chosen task done, and it stays in the list.
+        let press = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        XCTAssertTrue(w.performKeyEquivalent(with: press)); await model.finish()
+        XCTAssertEqual(model.items.map { $0.topic.isDone! }, [false, false, true, false]); XCTAssertNil(model.problem)
         try await Task.sleep(for: .seconds(0.2))
         if let out = ProcessInfo.processInfo.environment["OUT"] {
             let v = w.contentView!, rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep)

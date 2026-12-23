@@ -51,6 +51,7 @@ If a call is refused, tell the person why. Don't look for another way around it.
       - [ ] A task
       - [x] A finished task
 
+- `- [ ] A task 📅 2026-12-31` is due that day. `read_map` gives the date as `due`, not in the title.
 - `## Inbox` holds thoughts nobody has sorted yet.
 - `[[Other map]]` opens another map.
 - A line between topics: the target ends in ` ^k3f9ab`, the source in ` [[#^k3f9ab|words]]`.

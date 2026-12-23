@@ -281,7 +281,7 @@ enum MermaidMap {
         func add(_ n: MindNode, _ depth: Int) {
             count += 1
             let box = n.isDone.map { $0 ? "☑ " : "☐ " } ?? ""
-            let words = (box + n.shown).replacingOccurrences(of: "#", with: "#35;").replacingOccurrences(of: "\"", with: "#quot;")
+            let words = (box + n.shown + n.dueSuffix).replacingOccurrences(of: "#", with: "#35;").replacingOccurrences(of: "\"", with: "#quot;")
                 .replacingOccurrences(of: "<", with: "#lt;").replacingOccurrences(of: ">", with: "#gt;")
             lines.append(String(repeating: "  ", count: depth) + (depth == 1 ? "root((\"\(words)\"))" : "t\(count)[\"\(words)\"]"))
             n.children.forEach { add($0, depth + 1) }

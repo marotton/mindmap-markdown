@@ -1,13 +1,14 @@
 import Foundation
 
-/// Moves a branch into a map of its own and leaves a link behind.
+/// Moves a branch into a map of its own and leaves a link behind, or topics into another map.
 @MainActor enum BranchMover {
     enum Failure: LocalizedError {
-        case exists(String), outside
+        case exists(String), outside, gone(String)
         var errorDescription: String? {
             switch self {
             case .exists(let name): return "“\(name)” already exists. Choose another name."
             case .outside: return "Links from this map can’t reach that place. Choose a folder in the same vault, or this map’s folder."
+            case .gone(let title): return "“\(title)” isn’t in that map anymore. Nothing was moved."
             }
         }
     }
@@ -27,5 +28,98 @@ import Foundation
             throw Failure.outside
         }
         document.apply("Move Branch to New Map", undo: undo) { $0.update(id) { $0 = $0.linking(to: target) } }
+    }
+
+    // MARK: To another map
+
+    /// A topic in another map that others can be moved under.
+    struct Place: Equatable {
+        let file: URL
+        let path: [Int]
+        /// The topic's words, or the map's name for its center.
+        let title: String
+        let detail: String
+        /// How the topic is written, to notice when it isn't there anymore.
+        let words: String
+        var id: String { file.path + "|\(path)" }
+    }
+
+    /// The maps whose name has every word, then the topics that do. Without words, all the maps.
+    static func places(in maps: [(file: URL, root: MindNode)], matching query: String, limit: Int = 60) -> [Place] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        func fits(_ text: String) -> Bool { let text = text.lowercased(); return words.allSatisfy { text.contains($0) } }
+        var centers: [Place] = [], topics: [Place] = []
+        for (file, root) in maps {
+            let name = file.deletingPathExtension().lastPathComponent
+            if fits(name + " " + root.shown) {
+                centers.append(Place(file: file, path: [], title: name, detail: "Map in “\(file.deletingLastPathComponent().lastPathComponent)”", words: root.shown))
+            }
+            guard !words.isEmpty else { continue }
+            func visit(_ n: MindNode, _ path: [Int]) {
+                for (i, child) in n.children.enumerated() where topics.count < limit {
+                    // Loose thoughts aren't places yet.
+                    if path.isEmpty, child.title == MindNode.inboxTitle { continue }
+                    if !child.shown.isEmpty, fits(child.shown) { topics.append(Place(file: file, path: path + [i], title: child.shown, detail: name, words: child.shown)) }
+                    visit(child, path + [i])
+                }
+            }
+            visit(root, [])
+        }
+        return Array((centers + topics).prefix(limit))
+    }
+
+    /// Adds the topics to the other map first, and removes them here only when that worked.
+    static func move(_ ids: [UUID], in document: MindMapDocument, undo: UndoManager?, to place: Place) throws {
+        let root = document.root, topics = ids.filter { $0 != root.id }.compactMap { root.find($0) }
+        guard !topics.isEmpty else { return }
+        func isHidden(_ path: [Int], in map: MindNode) -> Bool {
+            path.indices.contains { TopicFilter.has(map[path: Array(path.prefix($0))].tags, "private") }
+        }
+        // Lines to topics that stay here can't come along.
+        var group = MindNode(title: "x", children: topics)
+        let inside = Set(group.blockIDs.keys)
+        group.removeConnections { !inside.contains($0.target) }
+        // What kept AI apps away from a topic here has to do so there too.
+        for i in topics.indices where document.frontMatter.isPrivate || isHidden(root.indexPath(of: topics[i].id) ?? [], in: root) {
+            if !TopicFilter.has(topics[i].tags, "private") { group.children[i].setLabel(topics[i].label + " #private") }
+        }
+        let moved = group.children, plain = topics.indices.map { i -> MindNode in var n = moved[i]; n.setLabel(topics[i].label); return n }
+
+        func add(to map: inout MindNode, isPrivate: Bool) throws {
+            guard let path = map.path(place.path, saying: place.words) else { throw Failure.gone(place.title) }
+            let isCovered = isPrivate || isHidden(path + [0], in: map)
+            let new = map.copies(of: isCovered ? plain : moved)
+            map[path: path].collapsed = false
+            map[path: path].children += new
+        }
+        if let open = OpenMaps.find(place.file) {
+            open.ui.commitNote?()
+            var next = open.document.root
+            try add(to: &next, isPrivate: open.document.frontMatter.isPrivate)
+            open.document.apply(topics.count == 1 ? "Add Topic" : "Add Topics", undo: open.undo) { $0 = next }
+        } else {
+            let isPrivate = try MapStore.read(place.file).frontMatter.isPrivate
+            try MapStore.update(place.file) { try add(to: &$0, isPrivate: isPrivate) }
+        }
+        document.apply("Move to Another Map", undo: undo) { map in topics.forEach { _ = map.remove($0.id) } }
+    }
+}
+
+extension MindNode {
+    /// Where a topic is: at this place if it still says the same, or else wherever the only
+    /// one with those words is.
+    func path(_ place: [Int], saying words: String) -> [Int]? {
+        if place.isEmpty { return [] }
+        if let node = node(at: place), node.shown == words { return place }
+        let all = paths { $0.shown == words }
+        return all.count == 1 ? all[0] : nil
+    }
+
+    func node(at path: [Int]) -> MindNode? {
+        path.reduce(Optional(self)) { node, i in node.flatMap { $0.children.indices.contains(i) ? $0.children[i] : nil } }
+    }
+
+    func paths(where fits: (MindNode) -> Bool) -> [[Int]] {
+        (fits(self) ? [[]] : []) + children.enumerated().flatMap { i, child in child.paths(where: fits).map { [i] + $0 } }
     }
 }

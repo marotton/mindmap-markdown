@@ -13,7 +13,7 @@ enum Capture {
 
     /// Adds to a map that isn't open.
     static func add(_ thought: String, toFile file: URL) throws {
-        do { try MapStore.update(file) { $0.addToInbox(MindNode(title: oneLine(thought))) } }
+        do { try MapStore.update(file) { $0.addToInbox(MindNode(typed: oneLine(thought))) } }
         catch MapStore.Failure.missing(let name) { throw Missing(name: name) }
     }
 
@@ -25,7 +25,7 @@ enum Capture {
     /// Adds to the map's window if it's open, so the two can't overwrite each other.
     @MainActor static func add(_ thought: String, to file: URL) async throws {
         if let open = OpenMaps.find(file) {
-            open.document.apply("Add Thought", undo: open.undo) { $0.addToInbox(MindNode(title: oneLine(thought))) }
+            open.document.apply("Add Thought", undo: open.undo) { $0.addToInbox(MindNode(typed: oneLine(thought))) }
             return
         }
         try await Task.detached(priority: .userInitiated) { try add(thought, toFile: file) }.value
@@ -40,7 +40,7 @@ enum Capture {
     }
 
     @MainActor static func addIfMissing(_ thought: String, to document: MindMapDocument, undo: UndoManager?) {
-        let title = oneLine(thought)
+        let title = MindNode(typed: oneLine(thought)).title
         func has(_ n: MindNode) -> Bool { n.title == title || n.children.contains(where: has) }
         guard !has(document.root) else { return }
         document.apply("Add Thought", undo: undo) { $0.addToInbox(MindNode(title: title)) }

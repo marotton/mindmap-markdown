@@ -124,6 +124,7 @@ struct MindNode: Identifiable, Equatable {
         }
         parts.words = [parts.words, other.words].filter { !$0.isEmpty }.joined(separator: " ")
         parts.blockID = parts.blockID ?? other.blockID
+        parts.due = [parts.due, other.due].compactMap { $0 }.min()
         other.connections.removeAll { c in c.target == parts.blockID || parts.connections.contains { $0.target == c.target } }
         parts.connections = parts.connections.filter { $0.target != parts.blockID && $0.target != other.blockID } + other.connections
         node.title = parts.title

@@ -28,7 +28,7 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Present.** Go through a map full screen, with your notes to yourself.
 - **Links to a topic** that work from any app.
 - **Tasks and tags.** Clickable checkboxes, progress on each branch, and filtering by `#tag`.
-- **Every task in one list.** See what's left to do in all your maps, and jump to any of it.
+- **Every task in one list.** See what's left to do in all your maps, by due date, and check it off there.
 - **Notes.** Keep longer text on any topic, out of the way until you want it.
 - **Lines between topics.** Connect ideas on different branches, with words on the line if you like.
 - **Links.** `[[Another map]]` on a topic opens that map with a click.
@@ -95,6 +95,8 @@ same name, so installing one replaces the other.
 | Move a topic up or down in its list | **⌘↑** or **⌘↓** |
 | Make a task, or remove its checkbox | **⌘L** |
 | Mark a task done or not done | **⌘Return** |
+| Set or change a due date | **⇧⌘L**, or end the topic with `@friday` |
+| Move topics to any branch or map by its name | **⇧⌘K** |
 | Read or write the topic's note | **⇧⌘N** |
 | Split a topic in two while renaming it | **⌥Return** at the split |
 | Merge a topic with the next one | **⌘J** |
@@ -161,7 +163,7 @@ same name, so installing one replaces the other.
 | Select several topics | **⌘**-click each one, or **⇧**-click for everything in between |
 | Move a topic to another branch | Drag it onto the new parent |
 | Complete a task | Click its checkbox |
-| Make a task, mark it done, rename, add a note or delete | Right-click the topic |
+| Make a task, mark it done, set a due date, rename, add a note, move or delete | Right-click the topic |
 | Open a linked map | Click the arrow icon on the topic |
 | Open a note | Click the lines icon on the topic, or rest the mouse on it to read |
 | Fold or unfold | Click the small bubble at the end of the topic |
@@ -234,10 +236,16 @@ move the topic. If you move the file itself, the link finds it only while it's i
 
 **Tasks.** A branch with tasks under it shows how many are done, such as 2/4.
 
-**Tasks in all maps.** **⌃⌘T** opens a window with every task to do in the maps in the same vault or
-folder. Type to look for words, a `#tag` or a map's name. Click a task, or press **Return**, to open its map
-there. The window stays open, so you can go from one to the next. Open maps count as they are on screen,
-and files that iCloud hasn't downloaded are left out.
+**Due dates.** End a topic with `@` and a day, such as `Pay rent @friday`, `@dec 31` or `@in 2 weeks`, and it
+becomes a task due that day. **⇧⌘L** or a right-click sets, changes or removes the date, and so does clicking it on
+the map. Overdue tasks are marked. The file has the date as `📅 2026-12-31`, which the Tasks plugin for Obsidian
+reads too.
+
+**Tasks in all maps.** **⌃⌘T** opens a window with every task to do in the maps in the same vault or folder. Those
+with a due date come first: overdue, today, the next 7 days and later. The others are listed by map. Click a checkbox,
+or press **⌘Return**, to mark a task done, even if its map is closed. It stays in the list until you come back to the window,
+in case you change your mind. Click a task, or press **Return**, to open its map there. Type to look for words, a `#tag`,
+a map's name or a date. Open maps count as they are on screen, and files that iCloud hasn't downloaded are left out.
 
 **Notes.** A note is saved as ordinary paragraphs under its topic, so other Markdown apps show it
 too. If a line in a note would mean something else in Markdown, such as `- like this`, the app saves
@@ -261,6 +269,11 @@ semicolons, or else at commas, but not inside brackets or quotes, or in a number
 
 **Find and replace.** Looks in topics and notes. Words inside a `[[link]]` are found but not
 replaced, because that would change where the link goes.
+
+**Move to…** **⇧⌘K** moves the selected topics to another branch, or to another map in the same vault or folder. Type
+part of its name and press **Return**. Moving to another map adds the topics there first, and removes them here only if
+that worked. Undo brings them back here, but leaves the ones in the other map. Lines to topics that stay behind are removed,
+and topics that were private stay private.
 
 **Move a branch to its own map.** Select it and choose **Map ▸ Move Branch to New Map…**. The branch
 goes into a new file, and the topic left behind links to it. Undo brings the branch back, but leaves
@@ -463,7 +476,8 @@ swift test               # run the tests (needs Xcode)
 | `MapLink.swift`, `MapOpener.swift` | `[[links]]`, and opening other maps |
 | `OutlineText.swift`, `TopicClipboard.swift` | Turns pasted lists and Mermaid into topics, and copies them |
 | `TextFinder.swift` | Find and replace |
-| `Connection.swift`, `BranchMover.swift` | Lines between topics, and moving a branch to its own map |
+| `Connection.swift`, `BranchMover.swift` | Lines between topics, and moving topics to a new or another map |
+| `DueDate.swift`, `OpenTasks.swift` | Due dates, and the window with the tasks in all maps |
 | `MapEdit.swift`, `ReviewBar.swift` | Changes from AI apps that wait for you to keep or discard them |
 | `MapLibrary.swift` | Finds and searches the other maps |
 | `MapImporter.swift` | Reads OPML and FreeMind |

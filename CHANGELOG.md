@@ -9,6 +9,11 @@ For the original app's own history, see its
 
 ### Added
 
+- **Due dates** (⇧⌘L), or end a topic with `@friday`, `@dec 31` or `@in 2 weeks`. They're shown on the map, and overdue
+  tasks are marked. Saved as `📅 2026-12-31`, which the Tasks plugin for Obsidian reads too. AI apps can read and set them.
+- **Tasks in all maps** (⌃⌘T) lists tasks with a due date first, by day. Tasks can be marked done there, also in maps
+  that are closed.
+- **Move to…** (⇧⌘K) moves topics to any branch or map by its name.
 - Two more themes that follow the Mac's light or dark appearance: **Classic**, with plain text on
   colored underlines, and **Minimal**, with only words and thin gray lines. Both have a small circle
   where a topic's branches start, and clicking it folds them.

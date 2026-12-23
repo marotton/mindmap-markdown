@@ -21,12 +21,13 @@ struct Connection: Equatable {
     }
 }
 
-/// The parts of a topic's title: task box, words, connections and block ID. Only the words are
+/// The parts of a topic's title: task box, words, connections, due date and block ID. Only the words are
 /// shown and edited.
 struct TitleParts {
     var done: Bool?
     var words: String
     var connections: [Connection] = []
+    var due: DueDate?
     var blockID: String?
 
     // Four characters or more, so "x ^2" stays text. There must be words in front, so a topic
@@ -40,6 +41,7 @@ struct TitleParts {
         if title.hasPrefix("[ ] ") { done = false; rest = rest.dropFirst(4) }
         else if title.hasPrefix("[x] ") || title.hasPrefix("[X] ") { done = true; rest = rest.dropFirst(4) }
         words = String(rest)
+        if let (others, date) = DueDate.split(words) { words = others; due = date }
         guard words.contains("^") else { return }
         let all = NSRange(words.startIndex..., in: words)
         guard let m = Self.ending.matches(in: words, range: all).first(where: { $0.range.length > 0 }),
@@ -57,7 +59,7 @@ struct TitleParts {
     var title: String {
         if words.isEmpty { return done.map { $0 ? "[x] " : "[ ] " } ?? "" }
         return (done.map { $0 ? "[x] " : "[ ] " } ?? "")
-            + ([words] + connections.map(\.text) + (blockID.map { ["^" + $0] } ?? [])).joined(separator: " ")
+            + ([words] + connections.map(\.text) + (due.map { [$0.text] } ?? []) + (blockID.map { ["^" + $0] } ?? [])).joined(separator: " ")
     }
 }
 
@@ -148,6 +150,7 @@ extension MindNode {
         var map = self
         var parts = TitleParts(title)
         parts.done = nil
+        parts.due = nil         // stays on the topic left behind, which is still the task
         map.title = parts.title
         map.collapsed = false
         let inside = Set(map.blockIDs.keys)
