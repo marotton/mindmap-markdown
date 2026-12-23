@@ -72,6 +72,8 @@ enum MapLibrary {
     private var cache: [URL: Entry] = [:]
     private var folder: URL?
     private var work: Task<Void, Never>?
+    /// Files changed here since the last reading began, which may have seen them as they were before.
+    private var fresh: [URL: Entry] = [:]
 
     func refresh(for file: URL?) {
         guard let file else { maps = []; files = []; folder = nil; return }
@@ -79,8 +81,9 @@ enum MapLibrary {
         if folder != self.folder { maps = []; files = [] }
         self.folder = folder
         work?.cancel()
+        fresh = [:]
         work = Task {
-            let (files, entries) = await Task.detached(priority: .userInitiated) { () -> ([URL], [URL: Entry]) in
+            let (files, read) = await Task.detached(priority: .userInitiated) { () -> ([URL], [URL: Entry]) in
                 let files = MapLibrary.markdownFiles(in: folder)
                 var entries: [URL: Entry] = [:]
                 for url in files {
@@ -96,6 +99,7 @@ enum MapLibrary {
                 return (files, entries)
             }.value
             guard !Task.isCancelled else { return }
+            let entries = read.merging(self.fresh) { $1 }
             self.cache = entries
             self.files = files
             self.maps = files.compactMap { url in entries[url]?.root.map { (url, $0) } }
@@ -103,4 +107,12 @@ enum MapLibrary {
     }
 
     func finish() async { await work?.value }
+
+    /// Takes in a map this app just saved, without reading the folder again.
+    func put(_ root: MindNode, for file: URL) {
+        let entry = Entry(changed: (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date ?? .distantPast, root: root)
+        fresh[file] = entry
+        cache[file] = entry
+        if let i = maps.firstIndex(where: { $0.file == file }) { maps[i].root = root }
+    }
 }

@@ -14,6 +14,8 @@ struct NodeStyle: Equatable {
     static let maxTextWidth: CGFloat = 240
     static let checkbox: CGFloat = 14
     static let gap: CGFloat = 8
+    /// Between the calendar icon and the day.
+    static let dueGap: CGFloat = 4
 
     /// Small type for "2/5" on a branch with tasks.
     var progressFont: NSFont { .monospacedDigitSystemFont(ofSize: max(10, file.type.topic.size - 2), weight: .semibold) }
@@ -68,6 +70,8 @@ struct LaidOutNode: Identifiable {
     let label: String          // as shown, with links as plain words
     let links: [MapLink]
     let isDone: Bool?          // nil = not a task
+    let due: String?           // "Today" or "Dec 31"
+    let isOverdue: Bool
     let progress: String?      // "2/5" when there are tasks below
     let note: String
     let depth: Int
@@ -166,7 +170,10 @@ struct MindLayout {
     /// `beside` is for the outline next to the map: its lines fit the width, with less space around.
     init(root: MindNode, style: LayoutStyle, look: NodeStyle, counting whole: MindNode? = nil, beside width: CGFloat? = nil) {
         self.style = style
+        let today = DueDate.today
         var tasks: [UUID: (done: Int, total: Int)] = [:]
+        // The center is the map's name, so it has no date.
+        func due(_ n: MindNode, _ depth: Int) -> String? { depth == 0 ? nil : n.due?.label(today: today) }
         func count(_ n: MindNode) { tasks[n.id] = n.progress; n.children.forEach(count) }
         if let whole { count(whole) }
         let maxTextWidth = style == .outline ? width.map { min(max($0 - 150, 150), 520) } ?? 520 : style == .board ? Self.columnWidth - 96 : NodeStyle.maxTextWidth
@@ -180,6 +187,7 @@ struct MindLayout {
             let extras = (n.isDone == nil ? 0 : NodeStyle.checkbox + NodeStyle.gap)
                 + (n.links.isEmpty ? 0 : NodeStyle.checkbox + NodeStyle.gap)
                 + (n.note.isEmpty ? 0 : NodeStyle.checkbox + NodeStyle.gap)
+                + (due(n, depth).map { NodeStyle.checkbox + NodeStyle.dueGap + TextMeasure.size($0, font: look.progressFont).width + NodeStyle.gap } ?? 0)
                 + (progress(n, depth).map { TextMeasure.size($0, font: look.progressFont).width + NodeStyle.gap } ?? 0)
             // On the board, words get what's left of the card after the indent and the icons.
             let room = style == .board && depth > 0 ? max(48, Self.rowWidth(depth) - p.width * 2 - extras - 3) : maxTextWidth
@@ -212,7 +220,8 @@ struct MindLayout {
         var out: [LaidOutNode] = []
         func add(_ n: MindNode, depth: Int, side: CGFloat, x: CGFloat, y: CGFloat, branch: Int, parent: UUID?) {
             let m = measure(n, depth)
-            out.append(LaidOutNode(id: n.id, label: n.shown, links: n.links, isDone: n.isDone, progress: progress(n, depth), note: n.note,
+            out.append(LaidOutNode(id: n.id, label: n.shown, links: n.links, isDone: n.isDone, due: due(n, depth),
+                                   isOverdue: n.isDone == false && n.due.map { $0 < today } ?? false, progress: progress(n, depth), note: n.note,
                                    depth: depth, side: side,
                                    frame: CGRect(origin: CGPoint(x: x, y: y), size: m.box),
                                    textSize: m.text, branch: branch, parent: parent,

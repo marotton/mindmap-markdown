@@ -1,14 +1,14 @@
 import Foundation
 
-/// What a topic's title says beyond its words: a task box at the start, and `#tags`.
-/// Both stay in the title exactly as written, so the file keeps plain Markdown.
+/// What a topic's title says beyond its words: a task box at the start, `#tags` and a due date.
+/// They stay in the title exactly as written, so the file keeps plain Markdown.
 extension MindNode {
     static let inboxTitle = "Inbox"
 
     /// `nil` when the topic isn't a task.
     var isDone: Bool? { TitleParts(title).done }
 
-    /// The words of the title, without task box, connections or block ID.
+    /// The words of the title, without task box, connections, due date or block ID.
     var label: String { TitleParts(title).words }
 
     /// Changes the words and keeps the rest, unless the new text brings its own.
@@ -16,6 +16,7 @@ extension MindNode {
         let old = TitleParts(title)
         var new = TitleParts(text)
         new.done = new.done ?? old.done
+        new.due = new.due ?? old.due
         new.connections = old.connections + new.connections.filter { c in !old.connections.contains { $0.target == c.target } }
         new.blockID = old.blockID ?? new.blockID
         title = new.title
@@ -23,6 +24,8 @@ extension MindNode {
 
     mutating func setDone(_ done: Bool?) {
         var parts = TitleParts(title)
+        // Only tasks are due, so the date goes along with the checkbox.
+        if done == nil, parts.done != nil { parts.due = nil }
         parts.done = done
         title = parts.title
     }
