@@ -1,0 +1,74 @@
+{
+  "formatVersion": 1,
+  "id": "minimal",
+  "name": "Minimal",
+  "order": 4,
+  "type": {
+    "root": {
+      "family": "system",
+      "size": 16,
+      "weight": "regular"
+    },
+    "branch": {
+      "family": "system",
+      "size": 16,
+      "weight": "regular"
+    },
+    "topic": {
+      "family": "system",
+      "size": 16,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 4,
+    "branch": 4,
+    "topic": 4
+  },
+  "lines": {
+    "shape": "even",
+    "root": 1.2,
+    "branch": 1.2,
+    "topic": 1.2,
+    "deep": 1.2,
+    "color": "neutral"
+  },
+  "rootStyle": "text",
+  "branchStyle": "text",
+  "topicStyle": "plain",
+  "foldDots": true,
+  "light": {
+    "background": [
+      "#FFFFFF"
+    ],
+    "root": [
+      "#333333"
+    ],
+    "rootText": "#FFFFFF",
+    "branches": [
+      "#333333"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#333333",
+    "muted": "#666666",
+    "accent": "#333333",
+    "line": "#ABABAB"
+  },
+  "dark": {
+    "background": [
+      "#1E1E1E"
+    ],
+    "root": [
+      "#DDDDDD"
+    ],
+    "rootText": "#1E1E1E",
+    "branches": [
+      "#DDDDDD"
+    ],
+    "branchText": "#1E1E1E",
+    "text": "#DDDDDD",
+    "muted": "#A0A0A0",
+    "accent": "#DDDDDD",
+    "line": "#6A6A6A"
+  }
+}

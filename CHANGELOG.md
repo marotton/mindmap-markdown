@@ -5,6 +5,20 @@ What this fork changes compared with the original
 For the original app's own history, see its
 [releases](https://github.com/binhphuong-ab/mindmap-markdown/releases).
 
+## Unreleased
+
+### Added
+
+- Two more themes that follow the Mac's light or dark appearance: **Classic**, with plain text on
+  colored underlines, and **Minimal**, with only words and thin gray lines. Both have a small circle
+  where a topic's branches start, and clicking it folds them.
+- Theme files can leave out the center's box, underline main branches, use one color for all lines and
+  keep thin curves the same width.
+
+### Fixed
+
+- Text that wraps no longer loses its last line in themes that use the Mac's own font.
+
 ## 1.1.0 (2026-12-22)
 
 Based on the original version 1.0.4.

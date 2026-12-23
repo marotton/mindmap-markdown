@@ -6,10 +6,14 @@ struct ThemeFile: Codable, Identifiable, Equatable {
     enum Weight: String, Codable { case regular, medium, semibold, bold }
     struct Faces: Codable, Equatable { var root, branch, topic: Face }
     struct Corners: Codable, Equatable { var root, branch, topic: CGFloat }
-    enum LineShape: String, Codable { case curve, elbow }
+    /// `even` is a curve that keeps its width, for thin lines. `curve` thins out where it's steep.
+    enum LineShape: String, Codable { case curve, even, elbow }
+    /// Lines take their branch's color, or are all the palette's `line` color.
+    enum LineColor: String, Codable { case branch, neutral }
     /// Line widths where a line leaves the root, and where it ends at each depth.
-    struct Lines: Codable, Equatable { var shape: LineShape; var root, branch, topic, deep: CGFloat }
-    enum BranchStyle: String, Codable { case gradient, solid, text }
+    struct Lines: Codable, Equatable { var shape: LineShape; var root, branch, topic, deep: CGFloat; var color: LineColor? }
+    enum RootStyle: String, Codable { case filled, underline, text }
+    enum BranchStyle: String, Codable { case gradient, solid, text, underline }
     enum TopicStyle: String, Codable { case underline, plain, boxed }
     struct Palette: Codable, Equatable {
         var background, root: [String]
@@ -26,9 +30,16 @@ struct ThemeFile: Codable, Identifiable, Equatable {
     var type: Faces
     var corners: Corners
     var lines: Lines
+    /// Left out of a file, the center is filled.
+    var rootStyle: RootStyle?
     var branchStyle: BranchStyle
     var topicStyle: TopicStyle
+    /// A small circle where the lines to a topic's branches start. Clicking it folds them.
+    var foldDots: Bool?
     var light, dark: Palette?
+
+    var fillsRoot: Bool { (rootStyle ?? .filled) == .filled }
+    var fillsBranches: Bool { branchStyle == .gradient || branchStyle == .solid }
 
     /// Everything a theme needs to be drawn: a known format, at least one palette, valid colors.
     var isUsable: Bool {
@@ -74,6 +85,11 @@ struct Theme: Equatable {
         muted = color(p.muted); accent = color(p.accent); line = color(p.line)
         look = NodeStyle(file)
     }
+
+    /// The color of a line on branch `i`.
+    func lineColor(_ i: Int) -> Color { look.file.lines.color == .neutral ? line : branch(i) }
+    /// The color of lines that belong to no branch, such as those from the center in the outline.
+    var trunk: Color { look.file.lines.color == .neutral ? line : muted }
 
     func branch(_ i: Int) -> Color { branches[((i % branches.count) + branches.count) % branches.count] }
 }

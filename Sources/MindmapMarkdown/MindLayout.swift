@@ -22,12 +22,18 @@ struct NodeStyle: Equatable {
 
     func padding(_ depth: Int) -> CGSize {
         switch depth {
-        case 0: return CGSize(width: 28, height: 16)
-        case 1: return CGSize(width: 16, height: 9)
+        case 0: return file.fillsRoot ? CGSize(width: 28, height: 16) : CGSize(width: 12, height: 6)
+        case 1: return !file.fillsRoot && !file.fillsBranches ? CGSize(width: 8, height: 5) : CGSize(width: 16, height: 9)
         default: return file.topicStyle == .underline ? CGSize(width: 6, height: 5) : CGSize(width: 8, height: 5)
         }
     }
-    func isUnderlined(_ depth: Int) -> Bool { depth >= 2 && file.topicStyle == .underline }
+    func isUnderlined(_ depth: Int) -> Bool {
+        switch depth {
+        case 0: return file.rootStyle == .underline
+        case 1: return file.branchStyle == .underline
+        default: return file.topicStyle == .underline
+        }
+    }
     /// Line width where a line *ends* at a node of this depth.
     func thickness(_ depth: Int) -> CGFloat {
         depth <= 1 ? file.lines.branch : depth == 2 ? file.lines.topic : file.lines.deep
@@ -178,7 +184,7 @@ struct MindLayout {
             // On the board, words get what's left of the card after the indent and the icons.
             let room = style == .board && depth > 0 ? max(48, Self.rowWidth(depth) - p.width * 2 - extras - 3) : maxTextWidth
             let t = TextMeasure.size(n.shown, font: look.font(depth), maxWidth: room)
-            let box = CGSize(width: max(t.width + extras + p.width * 2, depth == 0 ? 120 : 44),
+            let box = CGSize(width: max(t.width + extras + p.width * 2, depth == 0 && look.file.fillsRoot ? 120 : 44),
                              height: t.height + p.height * 2)
             sizes[n.id] = (box, t)
             return (box, t)
@@ -352,7 +358,11 @@ enum TextMeasure {
             with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
         // A couple of points of slack so SwiftUI's Text never wraps earlier than AppKit predicted.
-        let s = CGSize(width: ceil(text.isEmpty ? 30 : r.width) + 3, height: ceil(r.height))
+        // SwiftUI can make a line up to a point taller than AppKit does. Once text wraps, it needs that room or its last line is cut off.
+        let single = ("X" as NSString).size(withAttributes: [.font: font]).height
+        let lines = (r.height / max(single, 1)).rounded()
+        let tallest = lines > 1 ? lines * (font.ascender.rounded(.toNearestOrEven) + ceil(-font.descender)) : 0
+        let s = CGSize(width: ceil(text.isEmpty ? 30 : r.width) + 3, height: ceil(max(r.height, tallest)))
         if cache.count > 5000 { cache.removeAll() }
         cache[key] = s
         return s
