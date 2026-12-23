@@ -175,18 +175,20 @@ enum OpenTasks {
 
     // MARK: Changing tasks
 
-    func toggle(_ item: OpenTasks.Item) { change(item, .done(item.topic.isDone == false)) }
+    func toggle(_ item: OpenTasks.Item) { change(item) { .done($0.topic.isDone == false) } }
 
     /// Changes the task in its map. They take turns, so each starts from what the last one left.
-    func change(_ item: OpenTasks.Item, _ change: OpenTasks.Change) {
+    func change(_ item: OpenTasks.Item, _ change: OpenTasks.Change) { self.change(item) { _ in change } }
+
+    private func change(_ item: OpenTasks.Item, _ choose: @escaping (OpenTasks.Item) -> OpenTasks.Change) {
         problem = nil
         changes += 1
         let number = changes, before = saving
         saving = Task {
             await before?.value
-            // A second click can come before the first is saved.
+            // A second click can come before the first is saved. It's about what the first one left.
             let item = items.first { $0.id == item.id && $0.key == item.key } ?? item
-            if case .done(let done) = change, item.topic.isDone == done { return }
+            let change = choose(item)
             do {
                 if case .done(true) = change { kept.insert(item.key) }
                 if let open = OpenMaps.find(item.file) { try Self.change(item, change, in: open) }

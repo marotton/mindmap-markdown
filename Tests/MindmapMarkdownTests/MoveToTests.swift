@@ -138,7 +138,8 @@ import XCTest
         func item(_ t: String) -> OpenTasks.Item { model.items.first { $0.topic.shown == t }! }
         let dated = state()[0].components(separatedBy: ":")[0]
         XCTAssertEqual(state(), ["\(dated): [ ] two 📅 2026-12-31", "A: [ ] one", "B: [ ] three"])
-        model.toggle(item("one")); model.toggle(item("one")); model.toggle(item("three")); await model.finish()
+        model.toggle(item("one")); model.toggle(item("one")); await model.finish(); XCTAssertEqual(try saved(a), "A([ ] one,[ ] two 📅 2026-12-31)", "the second click takes back the first")
+        model.toggle(item("one")); model.toggle(item("three")); await model.finish()
         XCTAssertNil(model.problem); XCTAssertEqual(try saved(a), "A([x] one,[ ] two 📅 2026-12-31)"); XCTAssertEqual(outline(there.doc.root), "B([x] three)"); XCTAssertEqual(try saved(b), "B([ ] three)")
         XCTAssertEqual(state(), ["\(dated): [ ] two 📅 2026-12-31", "A: [x] one", "B: [x] three"], "they stay, to be able to change your mind")
         there.undo.undo(); XCTAssertEqual(outline(there.doc.root), "B([ ] three)")
