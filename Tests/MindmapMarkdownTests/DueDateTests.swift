@@ -28,6 +28,7 @@ final class DueDateTests: XCTestCase {
         t.setDone(true); XCTAssertEqual(t.title, "[x] Pay the rent 📅 2026-12-31 ^link-ab12cd")
         t.setDue(nil); XCTAssertEqual(t.title, "[x] Pay the rent ^link-ab12cd")
         t.setDue(today); XCTAssertEqual(t.title, "[x] Pay the rent 📅 2026-12-23 ^link-ab12cd", "it stays done")
+        t.setDone(nil); XCTAssertEqual(t.title, "Pay the rent ^link-ab12cd", "only tasks are due")
         // With lines to other topics, and other fields of the Tasks plugin.
         XCTAssertEqual(TitleParts("A [[#^k3f9ab|why]] 📅 2026-12-31").connections, [Connection(target: "k3f9ab", label: "why")])
         XCTAssertEqual(n("[ ] A 📆 2026-12-31 🔁 every week").due?.iso, "2026-12-31"); XCTAssertEqual(n("[ ] A 📅2026-12-31 ✅ 2026-12-30").label, "A ✅ 2026-12-30")

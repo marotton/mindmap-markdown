@@ -154,6 +154,9 @@ import XCTest
         XCTAssertEqual(list(), ["Overdue: late", "Today: now too, now", "Next 7 Days: soon, week", "Later: later", "T: none"])
         XCTAssertEqual(list("today"), ["Today: now too, now"]); XCTAssertEqual(list("2027-01"), ["Later: later"]); XCTAssertEqual(list("s"), ["Overdue: late", "Today: now too", "Next 7 Days: soon"])
         XCTAssertEqual(list("did", [f.path + "\ndid"]), ["Overdue: did"])
+        // Of two that say the same, only the one just marked done stays.
+        let same = n("M", [n("[x] x"), n("[ ] x")]), kept = try! XCTUnwrap(OpenTasks.groups(in: [(f, same)]).first?.items.first?.key)
+        XCTAssertEqual(OpenTasks.groups(in: [(f, n("M", [n("[x] x"), n("[x] x")]))], keeping: [kept]).flatMap(\.items).map(\.path), [[1]])
         let twins = n("M", [n("[ ] x"), n("[ ] x"), n("[x] y"), n("[ ] y")]), items = OpenTasks.groups(in: [(f, twins)]).flatMap(\.items)
         XCTAssertEqual(OpenTasks.place(of: items[1], in: twins), [1]); XCTAssertNil(OpenTasks.place(of: items[1], in: n("M", [n("[ ] x"), n("z", [n("[ ] x")])])), "either could be meant")
         XCTAssertEqual(OpenTasks.place(of: items[2], in: n("M", [n("[x] y"), n("[ ] y")])), [1], "not the one that's done")

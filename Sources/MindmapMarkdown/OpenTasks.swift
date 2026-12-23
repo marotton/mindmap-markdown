@@ -9,9 +9,11 @@ enum OpenTasks {
         let topic: MindNode
         /// The topics it's under, without the center.
         let above: [String]
+        /// How many tasks before it say the same in the same place.
+        var twin = 0
         var id: String { file.path + "|" + path.map(String.init).joined(separator: ".") }
         /// Stays the same when the map changes around it.
-        var key: String { ([file.path] + above + [topic.shown]).joined(separator: "\n") }
+        var key: String { ([file.path] + above + [topic.shown] + (twin == 0 ? [] : [String(twin)])).joined(separator: "\n") }
     }
     struct Group: Identifiable, Equatable {
         let id: String
@@ -34,10 +36,13 @@ enum OpenTasks {
             // Maps in different folders can share a name.
             let name = twins[base.lowercased()] == nil ? base : "\(base) (\(map.file.deletingLastPathComponent().lastPathComponent))"
             let inbox = map.root.children.first { $0.title == MindNode.inboxTitle && !$0.children.isEmpty }?.id
-            var items: [Item] = []
+            var items: [Item] = [], seen: [String: Int] = [:]
             func visit(_ n: MindNode, _ path: [Int], _ above: [String]) {
                 if let done = n.isDone {
-                    let item = Item(file: map.file, map: name, path: path, topic: n, above: above), due = n.due
+                    var item = Item(file: map.file, map: name, path: path, topic: n, above: above)
+                    let due = n.due, key = item.key
+                    item.twin = seen[key, default: 0]
+                    seen[key] = item.twin + 1
                     let text = ([n.shown, name] + above + (due.map { [$0.iso, $0.label(today: today)] } ?? [])).joined(separator: " ").lowercased()
                     if !done || kept.contains(item.key), words.allSatisfy({ text.contains($0) }) {
                         if let due { dated.append((item, due)) } else { items.append(item) }

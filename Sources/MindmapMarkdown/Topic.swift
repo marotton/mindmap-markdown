@@ -24,6 +24,8 @@ extension MindNode {
 
     mutating func setDone(_ done: Bool?) {
         var parts = TitleParts(title)
+        // Only tasks are due, so the date goes along with the checkbox.
+        if done == nil, parts.done != nil { parts.due = nil }
         parts.done = done
         title = parts.title
     }
