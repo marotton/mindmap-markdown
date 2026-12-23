@@ -7,6 +7,8 @@ enum OpenTasks {
         let map: String
         let path: [Int]
         let topic: MindNode
+        /// The whole map, as it was when the list was made.
+        let root: MindNode
         /// The topics it's under, without the center.
         let above: [String]
         /// How many tasks before it say the same in the same place.
@@ -39,7 +41,7 @@ enum OpenTasks {
             var items: [Item] = [], seen: [String: Int] = [:]
             func visit(_ n: MindNode, _ path: [Int], _ above: [String]) {
                 if let done = n.isDone {
-                    var item = Item(file: map.file, map: name, path: path, topic: n, above: above)
+                    var item = Item(file: map.file, map: name, path: path, topic: n, root: map.root, above: above)
                     let due = n.due, key = item.key
                     item.twin = seen[key, default: 0]
                     seen[key] = item.twin + 1
@@ -94,10 +96,8 @@ enum OpenTasks {
     /// task by mistake would be worse than changing none.
     static func place(of item: Item, in map: MindNode, searching: Bool = true) -> [Int]? {
         func fits(_ n: MindNode) -> Bool { n.shown == item.topic.shown && n.isDone == item.topic.isDone && n.due == item.topic.due }
-        if let node = map.node(at: item.path), fits(node) { return item.path }
-        guard searching else { return nil }
-        let all = map.paths(where: fits)
-        return all.count == 1 ? all[0] : nil
+        let path = map.path(of: item.topic, from: item.root, at: item.path, where: fits)
+        return searching || path == item.path ? path : nil
     }
 
     static func change(_ item: Item, _ change: Change, in map: inout MindNode) throws {

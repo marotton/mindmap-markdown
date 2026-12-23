@@ -48,8 +48,10 @@ import XCTest
         let f = folder.lastPathComponent
         XCTAssertEqual(titles(""), ["Trip@:Map in “\(f)”", "Work@:Map in “\(f)”"]); XCTAssertEqual(titles("japan"), ["Trip@:Map in “\(f)”"])
         XCTAssertEqual(titles("FOOD"), ["Food@0:Trip", "Food budget@0:Work"], "not the loose thoughts")
-        let map = n("M", [n("A", [n("x")]), n("x"), n("y")])
-        XCTAssertEqual(map.path([1], saying: "x"), [1]); XCTAssertEqual(map.path([0], saying: "y"), [2]); XCTAssertNil(map.path([2], saying: "x"), "two could be meant"); XCTAssertNil(map.path([9], saying: "z"))
+        // A place is found again when it moved, unless another one could be meant.
+        let map = n("M", [n("A", [n("Food")]), n("B", [n("Food")]), n("y")]), places = BranchMover.places(in: [(a, map)], matching: "food"), y = BranchMover.places(in: [(a, map)], matching: "y")[0]
+        XCTAssertEqual(places.map { $0.find(in: map) }, [[0, 0], [1, 0]]); XCTAssertEqual(y.find(in: n("M", [n("y"), n("A")])), [0]); XCTAssertNil(y.find(in: n("M")))
+        XCTAssertNil(places[0].find(in: n("M", [map.children[1], map.children[0]])), "that would be the one under B")
     }
 
     func testToAMapThatIsClosed() throws {
@@ -159,6 +161,8 @@ import XCTest
         XCTAssertEqual(OpenTasks.groups(in: [(f, n("M", [n("[x] x"), n("[x] x")]))], keeping: [kept]).flatMap(\.items).map(\.path), [[1]])
         let twins = n("M", [n("[ ] x"), n("[ ] x"), n("[x] y"), n("[ ] y")]), items = OpenTasks.groups(in: [(f, twins)]).flatMap(\.items)
         XCTAssertEqual(OpenTasks.place(of: items[1], in: twins), [1]); XCTAssertNil(OpenTasks.place(of: items[1], in: n("M", [n("[ ] x"), n("z", [n("[ ] x")])])), "either could be meant")
+        let notes = [MindNode(title: "[ ] x", note: "first"), MindNode(title: "[ ] x", note: "second")], listed = OpenTasks.groups(in: [(f, n("M", notes))]).flatMap(\.items)
+        XCTAssertEqual(OpenTasks.place(of: listed[0], in: n("M", notes)), [0]); XCTAssertNil(OpenTasks.place(of: listed[0], in: n("M", notes.reversed())), "that would be the other one")
         XCTAssertEqual(OpenTasks.place(of: items[2], in: n("M", [n("[x] y"), n("[ ] y")])), [1], "not the one that's done")
     }
 }

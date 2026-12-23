@@ -8,7 +8,7 @@ import Foundation
             switch self {
             case .exists(let name): return "“\(name)” already exists. Choose another name."
             case .outside: return "Links from this map can’t reach that place. Choose a folder in the same vault, or this map’s folder."
-            case .gone(let title): return "“\(title)” isn’t in that map anymore. Nothing was moved."
+            case .gone(let title): return "“\(title)” isn’t where it was in that map. Nothing was moved."
             }
         }
     }
@@ -39,8 +39,13 @@ import Foundation
         /// The topic's words, or the map's name for its center.
         let title: String
         let detail: String
-        /// How the topic is written, to notice when it isn't there anymore.
-        let words: String
+        /// The map when the place was found, to notice when the topic isn't there anymore.
+        let map: MindNode
+        func find(in now: MindNode) -> [Int]? {
+            guard !path.isEmpty else { return [] }
+            guard let topic = map.node(at: path) else { return nil }
+            return now.path(of: topic, from: map, at: path) { $0.shown == topic.shown }
+        }
         var id: String { file.path + "|\(path)" }
     }
 
@@ -52,14 +57,14 @@ import Foundation
         for (file, root) in maps {
             let name = file.deletingPathExtension().lastPathComponent
             if fits(name + " " + root.shown) {
-                centers.append(Place(file: file, path: [], title: name, detail: "Map in “\(file.deletingLastPathComponent().lastPathComponent)”", words: root.shown))
+                centers.append(Place(file: file, path: [], title: name, detail: "Map in “\(file.deletingLastPathComponent().lastPathComponent)”", map: root))
             }
             guard !words.isEmpty else { continue }
             func visit(_ n: MindNode, _ path: [Int]) {
                 for (i, child) in n.children.enumerated() where topics.count < limit {
                     // Loose thoughts aren't places yet.
                     if path.isEmpty, child.title == MindNode.inboxTitle { continue }
-                    if !child.shown.isEmpty, fits(child.shown) { topics.append(Place(file: file, path: path + [i], title: child.shown, detail: name, words: child.shown)) }
+                    if !child.shown.isEmpty, fits(child.shown) { topics.append(Place(file: file, path: path + [i], title: child.shown, detail: name, map: root)) }
                     visit(child, path + [i])
                 }
             }
@@ -86,7 +91,7 @@ import Foundation
         let moved = group.children, plain = topics.indices.map { i -> MindNode in var n = moved[i]; n.setLabel(topics[i].label); return n }
 
         func add(to map: inout MindNode, isPrivate: Bool) throws {
-            guard let path = map.path(place.path, saying: place.words) else { throw Failure.gone(place.title) }
+            guard let path = place.find(in: map) else { throw Failure.gone(place.title) }
             let isCovered = isPrivate || isHidden(path + [0], in: map)
             let new = map.copies(of: isCovered ? plain : moved)
             map[path: path].collapsed = false
@@ -106,13 +111,17 @@ import Foundation
 }
 
 extension MindNode {
-    /// Where a topic is: at this place if it still says the same, or else wherever the only
-    /// one with those words is.
-    func path(_ place: [Int], saying words: String) -> [Int]? {
-        if place.isEmpty { return [] }
-        if let node = node(at: place), node.shown == words { return place }
-        let all = paths { $0.shown == words }
-        return all.count == 1 ? all[0] : nil
+    /// Where a topic from an earlier look at this map is now. When several fit, it's only the one at the
+    /// same place, and only if what's above and below it is the same too. Otherwise it's unclear which is meant.
+    func path(of topic: MindNode, from earlier: MindNode, at place: [Int], where fits: (MindNode) -> Bool) -> [Int]? {
+        let all = paths(where: fits)
+        if all.count == 1 { return all[0] }
+        guard all.contains(place) else { return nil }
+        func above(_ map: MindNode) -> [String] { place.indices.dropFirst().map { map.node(at: Array(place.prefix($0)))?.shown ?? "" } }
+        func isSame(_ a: MindNode, _ b: MindNode) -> Bool {
+            a.title == b.title && a.note == b.note && a.children.count == b.children.count && zip(a.children, b.children).allSatisfy(isSame)
+        }
+        return above(self) == above(earlier) && node(at: place).map { isSame($0, topic) } == true ? place : nil
     }
 
     func node(at path: [Int]) -> MindNode? {
