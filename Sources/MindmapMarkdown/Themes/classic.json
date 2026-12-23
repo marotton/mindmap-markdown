@@ -1,0 +1,91 @@
+{
+  "formatVersion": 1,
+  "id": "classic",
+  "name": "Classic",
+  "order": 3,
+  "type": {
+    "root": {
+      "family": "system",
+      "size": 16,
+      "weight": "regular"
+    },
+    "branch": {
+      "family": "system",
+      "size": 16,
+      "weight": "regular"
+    },
+    "topic": {
+      "family": "system",
+      "size": 16,
+      "weight": "regular"
+    }
+  },
+  "corners": {
+    "root": 4,
+    "branch": 4,
+    "topic": 4
+  },
+  "lines": {
+    "shape": "even",
+    "root": 2.5,
+    "branch": 1.8,
+    "topic": 1.4,
+    "deep": 1.2
+  },
+  "rootStyle": "underline",
+  "branchStyle": "underline",
+  "topicStyle": "underline",
+  "foldDots": true,
+  "light": {
+    "background": [
+      "#FFFFFF"
+    ],
+    "root": [
+      "#333333"
+    ],
+    "rootText": "#FFFFFF",
+    "branches": [
+      "#1B6CA8",
+      "#B85000",
+      "#227A22",
+      "#C62828",
+      "#7650B0",
+      "#7C4A3E",
+      "#B0348F",
+      "#666666",
+      "#6B6B00",
+      "#0A7684"
+    ],
+    "branchText": "#FFFFFF",
+    "text": "#333333",
+    "muted": "#666666",
+    "accent": "#333333",
+    "line": "#D5D5D5"
+  },
+  "dark": {
+    "background": [
+      "#1E1E1E"
+    ],
+    "root": [
+      "#DDDDDD"
+    ],
+    "rootText": "#1E1E1E",
+    "branches": [
+      "#6CB2EB",
+      "#FFA24D",
+      "#6CCB6C",
+      "#FF8A85",
+      "#C3A3E8",
+      "#CFA79C",
+      "#F2A0DA",
+      "#B0B0B0",
+      "#D3D45A",
+      "#5CD3E0"
+    ],
+    "branchText": "#14161A",
+    "text": "#DDDDDD",
+    "muted": "#A0A0A0",
+    "accent": "#DDDDDD",
+    "line": "#444444"
+  }
+}

@@ -63,6 +63,14 @@ struct MapCanvas: View {
                     .position(x: node.frame.midX, y: node.frame.midY)
             }
 
+            ForEach(layout.nodes.filter(showsDot)) { node in
+                FoldDot(color: theme.lineColor(node.branch), fill: theme.background[0])
+                    .onTapGesture { actions?.toggleFold(node.id) }
+                    .allowsHitTesting(actions != nil)
+                    .opacity(opacity(node.id))
+                    .position(x: node.farX + node.side * (node.underlined ? 0 : 4), y: node.anchorY)
+            }
+
             ForEach(layout.nodes.filter(showsBadge)) { node in
                 FoldBadge(node: node, color: node.depth == 0 ? theme.accent : theme.branch(node.branch),
                           textColor: node.depth == 0 ? theme.rootText : theme.branchText)
@@ -77,6 +85,11 @@ struct MapCanvas: View {
 
     private func showsBadge(_ n: LaidOutNode) -> Bool {
         n.hiddenCount > 0 || (actions != nil && n.id == selection && n.childCount > 0 && editing == nil)
+    }
+
+    /// The badge takes the dot's place on a folded or selected topic.
+    private func showsDot(_ n: LaidOutNode) -> Bool {
+        theme.look.file.foldDots == true && !layout.style.isColumns && n.depth > 0 && n.childCount > 0 && !showsBadge(n)
     }
 
     /// Dashed arrows between topics that belong together but sit on different branches.
@@ -133,20 +146,20 @@ struct MapCanvas: View {
         let columns = layout.nodes.filter { $0.depth == 1 }
         if layout.style == .topDown, let first = columns.first, let last = columns.last {
             let bar = root.frame.maxY + 28
-            stroke([CGPoint(x: root.frame.midX, y: root.frame.midY), CGPoint(x: root.frame.midX, y: bar)], theme.muted, 2)
+            stroke([CGPoint(x: root.frame.midX, y: root.frame.midY), CGPoint(x: root.frame.midX, y: bar)], theme.trunk, 2)
             stroke([CGPoint(x: min(first.frame.midX, root.frame.midX), y: bar),
-                    CGPoint(x: max(last.frame.midX, root.frame.midX), y: bar)], theme.muted, 2)
+                    CGPoint(x: max(last.frame.midX, root.frame.midX), y: bar)], theme.trunk, 2)
         }
         // Later siblings first, so a faded line never covers a bright one on the shared stretch.
         for node in layout.nodes.sorted(by: { opacity($0.id) < opacity($1.id) }) {
             guard let parent = layout[node.parent] else { continue }
-            let color = theme.branch(node.branch).opacity(opacity(node.id)), width = look.thickness(node.depth)
+            let color = theme.lineColor(node.branch).opacity(opacity(node.id)), width = look.thickness(node.depth)
             if layout.style == .topDown && node.depth == 1 {
                 stroke([CGPoint(x: node.frame.midX, y: root.frame.maxY + 28), CGPoint(x: node.frame.midX, y: node.frame.midY)], color, width)
             } else {
                 let x = parent.frame.minX + 12
                 stroke([CGPoint(x: x, y: parent.frame.maxY), CGPoint(x: x, y: node.frame.midY),
-                        CGPoint(x: node.frame.minX, y: node.frame.midY)], node.depth == 1 ? theme.muted.opacity(opacity(node.id)) : color,
+                        CGPoint(x: node.frame.minX, y: node.frame.midY)], node.depth == 1 ? theme.trunk.opacity(opacity(node.id)) : color,
                        node.depth == 1 ? look.thickness(2) : width)
             }
         }
@@ -168,11 +181,18 @@ struct MapCanvas: View {
     private func drawEdges(_ ctx: GraphicsContext) {
         if layout.style == .board { drawBoard(ctx); return }
         if layout.style.isColumns { drawListEdges(ctx); return }
+        if let root = layout.nodes.first, root.underlined {
+            underline(root, theme.text.opacity(opacity(root.id)), theme.look.file.lines.root)
+        }
         for node in layout.nodes {
             guard let parent = layout[node.parent] else { continue }
-            let color = theme.branch(node.branch).opacity(opacity(node.id))
+            let color = theme.lineColor(node.branch).opacity(opacity(node.id))
             let start: CGPoint, w0: CGFloat
-            if parent.depth == 0 {
+            if parent.depth == 0 && !theme.look.file.fillsRoot {
+                // Nothing hides a line behind the words, so it starts beside them.
+                start = CGPoint(x: node.side < 0 ? parent.frame.minX : parent.frame.maxX, y: parent.anchorY)
+                w0 = theme.look.file.lines.root
+            } else if parent.depth == 0 {
                 // Branches grow out from inside the root pill; the root is drawn on top.
                 start = CGPoint(x: parent.frame.midX + node.side * parent.frame.width * 0.25, y: parent.frame.midY)
                 w0 = theme.look.file.lines.root
@@ -185,6 +205,12 @@ struct MapCanvas: View {
             switch theme.look.file.lines.shape {
             case .curve:
                 ctx.fill(Self.taperedCurve(from: start, to: end, w0: w0, w1: w1), with: .color(color))
+            case .even:
+                let middle = (start.x + end.x) / 2
+                ctx.stroke(Path { p in
+                    p.move(to: start)
+                    p.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
+                }, with: .color(color), style: StrokeStyle(lineWidth: w1, lineCap: .round))
             case .elbow:
                 // Turn at a fixed distance from the child, so siblings share one vertical line.
                 let turn = end.x - node.side * 20
@@ -196,10 +222,11 @@ struct MapCanvas: View {
                 }, with: .color(color), style: StrokeStyle(lineWidth: w1, lineJoin: .round))
             }
 
-            if node.underlined {
-                let r = CGRect(x: node.frame.minX, y: node.frame.maxY - w1 / 2, width: node.frame.width, height: w1)
-                ctx.fill(Path(roundedRect: r, cornerRadius: w1 / 2), with: .color(color))
-            }
+            if node.underlined { underline(node, color, w1) }
+        }
+        func underline(_ node: LaidOutNode, _ color: Color, _ width: CGFloat) {
+            let r = CGRect(x: node.frame.minX, y: node.frame.maxY - width / 2, width: node.frame.width, height: width)
+            ctx.fill(Path(roundedRect: r, cornerRadius: width / 2), with: .color(color))
         }
     }
 
@@ -233,8 +260,13 @@ struct NodeView: View {
 
     private var textColor: Color {
         switch node.depth {
-        case 0: return theme.rootText
-        case 1: return theme.look.file.branchStyle == .text ? theme.branch(node.branch) : theme.branchText
+        case 0: return theme.look.file.fillsRoot ? theme.rootText : theme.text
+        case 1:
+            switch theme.look.file.branchStyle {
+            case .gradient, .solid: return theme.branchText
+            case .text: return theme.branch(node.branch)
+            case .underline: return node.isDone == true ? theme.muted : theme.text
+            }
         default: return node.isDone == true ? theme.muted : theme.text
         }
     }
@@ -252,7 +284,7 @@ struct NodeView: View {
 
     private func checkbox(_ done: Bool) -> some View {
         // On a filled branch the box takes the text color, so it stays visible.
-        let filled = node.depth == 1 && theme.look.file.branchStyle != .text
+        let filled = node.depth == 1 && theme.look.file.fillsBranches
         let color = filled ? theme.branchText : theme.branch(node.branch)
         let tick = filled ? theme.branch(node.branch) : theme.branchText
         return RoundedRectangle(cornerRadius: min(4, theme.look.file.corners.topic))
@@ -312,13 +344,14 @@ struct NodeView: View {
             .frame(width: node.frame.width, height: node.frame.height, alignment: node.fills ? .leading : .center)
             .background {
                 switch node.depth {
+                case 0 where !theme.look.file.fillsRoot, 1 where !theme.look.file.fillsBranches:
+                    // Hides the lines that pass behind the words. An underline is drawn there, so it stays clear.
+                    shape.fill(node.underlined ? .clear : theme.background[0])
                 case 0:
                     shape.fill(LinearGradient(colors: theme.root, startPoint: .topLeading, endPoint: .bottomTrailing))
                         .shadow(color: theme.root[0].opacity(glows ? 0.4 : 0), radius: 16, y: 7)
                 case 1 where theme.look.file.branchStyle == .solid:
                     shape.fill(color)
-                case 1 where theme.look.file.branchStyle == .text:
-                    shape.fill(theme.background[0])
                 case 1:
                     shape.fill(LinearGradient(colors: [color, color.opacity(0.82)], startPoint: .top, endPoint: .bottom))
                         .shadow(color: color.opacity(0.3), radius: 7, y: 3)
@@ -345,6 +378,20 @@ struct NodeView: View {
             .accessibilityLabel(spoken)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: "Toggle Done") { if node.isDone != nil { toggleDone?() } }
+    }
+}
+
+/// Marks where a topic's branches start, in themes that ask for it.
+struct FoldDot: View {
+    let color, fill: Color
+
+    var body: some View {
+        Circle().fill(fill)
+            .overlay { Circle().strokeBorder(color, lineWidth: 1.5) }
+            .frame(width: 9, height: 9)
+            .contentShape(Circle().inset(by: -4))
+            .help("Collapse (Space)")
+            .accessibilityHidden(true)
     }
 }
 

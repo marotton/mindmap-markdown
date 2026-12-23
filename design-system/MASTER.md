@@ -20,9 +20,11 @@ hold a map color, font, corner or line width of their own. Adding a theme means 
 | `formatVersion` | Always `1` for now |
 | `type` | Font family, size and weight for `root`, `branch` and `topic`. `system` and `monospaced` are the Apple fonts |
 | `corners` | Corner radius for `root`, `branch` and `topic` |
-| `lines` | Widths, and `shape`: `curve` or `elbow` |
-| `branchStyle` | `gradient`, `solid` or `text` |
+| `lines` | Widths, and `shape`: `curve`, `even` (a curve that keeps its width) or `elbow`. `color`: `branch`, or `neutral` to draw them all in the palette's `line` color. Left out, it's `branch` |
+| `rootStyle` | `filled`, `underline` or `text`. Left out, it's `filled` |
+| `branchStyle` | `gradient`, `solid`, `text` or `underline` |
 | `topicStyle` | `underline`, `plain` or `boxed` |
+| `foldDots` | `true` puts a small circle where a topic's branches start. Clicking it folds them |
 | `light`, `dark` | Colors. With both, the map follows the Mac's appearance. With one, it is fixed |
 
 Rules every theme keeps:

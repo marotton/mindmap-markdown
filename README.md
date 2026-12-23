@@ -37,7 +37,7 @@ Free, open source and offline. macOS 14 Sonoma or later.
 - **Paste anything.** A list, an AI chat's answer or a Mermaid chart becomes topics.
 - **Find and replace** in topics and notes.
 - **Keyboard first.** Every command is in the command palette (**⌘K**).
-- **Eight themes.** Three of them follow your Mac's light or dark appearance.
+- **Ten themes.** Five of them follow your Mac's light or dark appearance.
 - **Safe with your other notes.** It only opens files marked as mind maps.
 - **AI access, if you want it.** Let AI apps read and change your maps through MCP, with a checkbox for
   each thing they may do. Off until you turn it on.
@@ -173,7 +173,7 @@ same name, so installing one replaces the other.
 
 Change the theme in **Settings** (**⌘,**) or from the palette button in the top bar.
 
-**Signal**, **Hairline** and **Console** change the type, lines and shapes as well as the colors.
+**Signal**, **Hairline**, **Console**, **Classic** and **Minimal** change the type, lines and shapes as well as the colors.
 They follow your Mac's light or dark appearance, or you can pick one in Settings.
 
 | | Light | Dark |
@@ -181,6 +181,10 @@ They follow your Mac's light or dark appearance, or you can pick one in Settings
 | **Signal**<br>The default. One flat color per branch. | <img src="docs/images/theme-signal-light.webp" alt="Signal theme in light mode, with solid colored branches and smooth curves" width="380"> | <img src="docs/images/theme-signal-dark.webp" alt="Signal theme in dark mode, with pastel branches on near-black" width="380"> |
 | **Hairline**<br>Thin lines, no branch boxes, one red. | <img src="docs/images/theme-hairline-light.webp" alt="Hairline theme in light mode, with thin right-angle red lines on white" width="380"> | <img src="docs/images/theme-hairline-dark.webp" alt="Hairline theme in dark mode, with thin right-angle red lines on black" width="380"> |
 | **Console**<br>Monospaced type and square connectors. | <img src="docs/images/theme-console-light.webp" alt="Console theme in light mode, with monospaced text in outlined boxes" width="380"> | <img src="docs/images/theme-console-dark.webp" alt="Console theme in dark mode, with monospaced text in outlined boxes" width="380"> |
+| **Classic**<br>Plain text on colored underlines. | <img src="docs/images/theme-classic-light.webp" alt="Classic theme in light mode, with every topic on a colored underline and small circles where branches open" width="380"> | <img src="docs/images/theme-classic-dark.webp" alt="Classic theme in dark mode, with every topic on a bright underline" width="380"> |
+| **Minimal**<br>Just words and thin gray lines. | <img src="docs/images/theme-minimal-light.webp" alt="Minimal theme in light mode, with plain text and thin gray curves on white" width="380"> | <img src="docs/images/theme-minimal-dark.webp" alt="Minimal theme in dark mode, with plain text and thin gray curves on dark gray" width="380"> |
+
+In Classic and Minimal, click the small circle on a topic to fold it.
 
 The five themes from the original app each have one fixed look:
 
