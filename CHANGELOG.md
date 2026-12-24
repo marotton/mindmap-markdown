@@ -5,7 +5,7 @@ What this fork changes compared with the original
 For the original app's own history, see its
 [releases](https://github.com/binhphuong-ab/mindmap-markdown/releases).
 
-## Unreleased
+## 1.1.1 (2026-12-23)
 
 ### Added
 
