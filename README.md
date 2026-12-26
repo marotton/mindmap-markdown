@@ -365,6 +365,8 @@ pick a map.
   AI app last read.
 - Unless it runs entirely on your Mac, an AI app sends what it reads to the company behind it.
 
+The app doesn't have to be open. It opens in the background when an AI app first uses a map, not when the AI app starts.
+
 The same tools work as a command, for scripts and for AI apps that prefer one:
 
 ```bash

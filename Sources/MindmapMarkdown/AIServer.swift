@@ -20,8 +20,35 @@ import SwiftUI
 
     /// Call at launch and after any AI setting changes.
     func update() {
-        if tools.access().isEnabled { start() } else { stop() }
+        if tools.access().isEnabled {
+            saveStartAnswers()          // first, so a helper that connects can see what's different
+            start()
+        } else {
+            stop()
+            unlink(startAnswersPath)
+        }
         sessions.values.forEach { $0.settingsChanged() }
+    }
+
+    /// Beside the socket. The helper answers from it while the app isn't open.
+    private var startAnswersPath: String { (path as NSString).deletingLastPathComponent + "/ai-start.json" }
+
+    /// Only the same person may read it: it has their instructions for AI apps.
+    private func saveStartAnswers() {
+        let new = startAnswersPath + ".new", files = FileManager.default
+        do {
+            let data = try JSONSerialization.data(withJSONObject: MCPSession.startAnswers(tools: tools), options: [.sortedKeys, .withoutEscapingSlashes])
+            guard data != files.contents(atPath: startAnswersPath) else { return }
+            try files.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            unlink(new)
+            guard files.createFile(atPath: new, contents: data, attributes: [.posixPermissions: 0o600]), rename(new, startAnswersPath) == 0 else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        } catch {
+            // Without it the helper opens the app to answer, so old answers must not stay.
+            unlink(startAnswersPath)
+            NSLog("Mindmap Markdown: the answers for AI apps couldn't be saved: \(error.localizedDescription)")
+        }
     }
 
     private func start() {
@@ -422,6 +449,7 @@ struct AISettingsView: View {
         }
         .formStyle(.grouped)
         .onChange(of: isEnabled) { _, _ in server.update() }
+        .onChange(of: notes) { _, _ in server.update() }
     }
 
     private func connectClaude() {

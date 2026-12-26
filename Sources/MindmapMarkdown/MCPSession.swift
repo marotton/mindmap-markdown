@@ -18,6 +18,7 @@ typealias JSON = [String: Any]
     private var listeners: [String: Any] = [:]
     private var running: [String: Task<Void, Never>] = [:]
     private var lastTools: [String] = []
+    private var hidesMaps = false
 
     init(tools: AITools, send: @escaping (Data) -> Void) {
         self.tools = tools
@@ -73,7 +74,7 @@ typealias JSON = [String: Any]
                 ["role": "user", "content": ["type": "text", "text": prompt.message(params["arguments"] as? JSON ?? [:])]] as JSON]]
             if isModern { result["resultType"] = "complete" }
             answer(id, result)
-        case "resources/list": answer(id, list(["resources": tools.resources()]))
+        case "resources/list": answer(id, list(["resources": hidesMaps ? [] : tools.resources()]))
         case "resources/templates/list":
             answer(id, list(["resourceTemplates": [["uriTemplate": "mindmap://map/{+map}", "name": "Mind map", "mimeType": "text/markdown",
                                                     "description": "A map's Markdown, by its name from list_maps."]]]))
@@ -142,6 +143,30 @@ typealias JSON = [String: Any]
         if !name.trimmingCharacters(in: .whitespaces).isEmpty { clientName = String(name) }
     }
 
+    // MARK: Answers for when the app isn't open
+
+    /// What the helper needs to greet an AI app without opening this one, as it would be answered
+    /// now: `legacy` and `modern` hold the result for each method. No map is named in it.
+    static func startAnswers(tools: AITools) -> JSON {
+        func results(_ methods: [String], _ params: JSON) -> JSON {
+            var results: JSON = [:]
+            for method in methods {
+                let session = MCPSession(tools: tools) { data in
+                    results[method] = ((try? JSONSerialization.jsonObject(with: data)) as? JSON)?["result"]
+                }
+                // Which maps there are is only known, and only told, while the app is open.
+                session.hidesMaps = true
+                let message: JSON = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+                if let line = try? JSONSerialization.data(withJSONObject: message) { session.receive(line) }
+            }
+            return results
+        }
+        let lists = ["ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list"]
+        return ["legacyVersions": legacy, "modernVersion": modern,
+                "legacy": results(["initialize"] + lists, [:]),
+                "modern": results(["server/discover"] + lists, ["_meta": [meta + "protocolVersion": modern]])]
+    }
+
     // MARK: Messages
 
     // Some AI apps only use the first 512 characters, so what matters most comes first.
@@ -159,7 +184,7 @@ typealias JSON = [String: Any]
         return Self.instructions + (notes.isEmpty ? "" : "\n\nThe person's own wishes for their maps:\n" + notes)
     }
 
-    private static let capabilities: JSON = ["tools": ["listChanged": true], "prompts": JSON(), "resources": JSON()]
+    private static let capabilities: JSON = ["tools": ["listChanged": true], "prompts": JSON(), "resources": ["listChanged": true]]
 
     private static var info: JSON {
         ["name": "mindmap-markdown", "title": "Mindmap Markdown",
