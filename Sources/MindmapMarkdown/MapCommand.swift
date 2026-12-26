@@ -64,6 +64,7 @@ struct MapMenu: Commands {
         CommandGroup(replacing: .printItem) {
             Button("Print…") { commands?.print() }.keyboardShortcut("p").disabled(commands == nil)
         }
+        CommandGroup(after: .toolbar) { TopBarToggle() }     // in the View menu
         CommandMenu("Map") {
             Button("Commands…") { commands?.openPalette() }
                 .keyboardShortcut("k").disabled(commands == nil)

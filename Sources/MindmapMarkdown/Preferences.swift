@@ -42,7 +42,6 @@ struct GeneralSettingsView: View {
     @AppStorage(Preferences.refuseUnsupportedKey) private var refuseUnsupported = true
     @AppStorage("nameFileAfterRoot") private var nameFileAfterRoot = true
     @AppStorage("startWithBrainDump") private var startWithBrainDump = true
-    @AppStorage("autoHideToolbar") private var autoHideToolbar = true
     @AppStorage("showHints") private var showHints = true
     @AppStorage(Capture.fileKey) private var captureFile = ""
     @AppStorage(Capture.hotKeyKey) private var captureKey = CaptureHotKey.Choice.space
@@ -86,7 +85,7 @@ struct GeneralSettingsView: View {
             Section("Files and window") {
                 Toggle("Rename the file when the central topic changes", isOn: $nameFileAfterRoot)
                 Toggle("Start new maps with the brain dump panel", isOn: $startWithBrainDump)
-                Toggle("Hide the top bar automatically", isOn: $autoHideToolbar)
+                TopBarToggle(title: "Always show the top bar")
                 Toggle("Show shortcut hints", isOn: $showHints)
             }
         }

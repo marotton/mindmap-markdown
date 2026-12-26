@@ -296,7 +296,7 @@ are kept in the app, so your files don't change.
 **Folding.** Folding changes only the view, so a map always opens with everything showing.
 
 **Top bar.** It hides after three seconds. Move the mouse to the top of the window to bring it
-back, or keep it visible with **Settings ▸ Hide the top bar automatically**.
+back, or choose **View ▸ Always Show Top Bar** to keep it there. The map then starts below it.
 
 **Mermaid charts.** **File ▸ View Mermaid Charts…** draws every ` ```mermaid ` chart in a note, or a
 `.mmd` or `.mermaid` file. The file is only read, and the charts can't use the network.

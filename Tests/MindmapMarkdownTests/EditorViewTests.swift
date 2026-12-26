@@ -98,6 +98,50 @@ import XCTest
         window.contentView = nil
     }
 
+    func testATopBarThatStaysDoesNotCoverTheMap() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        let key = "autoHideToolbar", before = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let ui = EditorUIState()
+        window.contentView = NSHostingView(rootView: ContentView(document: MindMapDocument(root: MindNode(title: "Center")), ui: ui))
+        window.layoutIfNeeded(); settle(0.8)
+        func mapTop() throws -> CGFloat {
+            let map = try XCTUnwrap(scrollView(in: window.contentView!)?.documentView)
+            return map.convert(map.bounds, to: nil).maxY
+        }
+        let below = window.contentLayoutRect.maxY
+        XCTAssertLessThan(below, 600)
+        XCTAssertEqual(try mapTop(), 600, accuracy: 1, "runs under a bar that hides")
+        XCTAssertTrue(ui.chrome.enabled)
+
+        // The menu item, chosen while the map is open.
+        let menu = NSHostingMenu(rootView: TopBarToggle())
+        menu.update()
+        let item = try XCTUnwrap(menu.items.first)
+        XCTAssertEqual(item.title, "Always Show Top Bar")
+        XCTAssertEqual(item.state, .off)
+        menu.performActionForItem(at: 0); settle(0.8)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: key))
+        XCTAssertFalse(ui.chrome.enabled)
+        XCTAssertTrue(ui.chrome.visible)
+        XCTAssertEqual(try mapTop(), below, accuracy: 1, "starts below a bar that stays")
+        XCTAssertEqual(ui.viewport.height, below, accuracy: 1, "zoom to fit uses only the room below it")
+        settle(ChromeAutoHider.hideDelay + 0.5)
+        XCTAssertTrue(ui.chrome.visible, "still there after the time it would hide")
+        menu.update()
+        XCTAssertEqual(menu.items.first?.state, .on)
+
+        menu.performActionForItem(at: 0); settle(0.8)
+        XCTAssertTrue(ui.chrome.enabled)
+        XCTAssertEqual(try mapTop(), 600, accuracy: 1)
+        XCTAssertFalse(window.isVisible)
+        window.contentView = nil
+    }
+
     /// The tab bar makes the top bar taller. An accessory below the title does the same.
     func testBrainDumpFieldClearsATallTopBar() throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 600),

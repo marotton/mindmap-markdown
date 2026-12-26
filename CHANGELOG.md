@@ -5,6 +5,13 @@ What this fork changes compared with the original
 For the original app's own history, see its
 [releases](https://github.com/binhphuong-ab/mindmap-markdown/releases).
 
+## Unreleased
+
+### Added
+
+- **View ▸ Always Show Top Bar** keeps the top bar from hiding, and the map then starts below it. It's the same setting
+  as the one in **Settings** and the palette button's menu, which now have this name too.
+
 ## 1.1.2 (2026-12-25)
 
 ### Fixed

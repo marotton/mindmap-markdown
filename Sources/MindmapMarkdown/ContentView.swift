@@ -80,7 +80,8 @@ struct ContentView: View {
                            focusRequest: ui.inboxFocus, add: addThought, file: { file($0, under: fileTarget.id) },
                            delete: deleteThought, leave: { canvasFocused = true })
             }
-            panes
+            // A bar that hides may cover the map for a moment. One that stays must not.
+            panes.padding(.top, autoHideToolbar ? 0 : topBar)
         }
         .ignoresSafeArea(.container, edges: .top)   // map runs under the (auto-hiding) top bar
         .background(LinearGradient(colors: theme.background, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
@@ -1633,7 +1634,7 @@ struct ContentView: View {
                 Toggle("Outline Beside Map", isOn: Binding(get: { showsOutline }, set: { if $0 != showsOutline { toggleOutline() } }))
                 Divider()
                 Toggle("Name File After Central Topic", isOn: $nameFileAfterRoot)
-                Toggle("Auto-hide Toolbar", isOn: $autoHideToolbar)
+                TopBarToggle()
                 Toggle("Show Shortcut Hints", isOn: $showHints)
             } label: {
                 Label("Style", systemImage: "paintpalette")

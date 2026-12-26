@@ -1,4 +1,14 @@
-import AppKit
+import SwiftUI
+
+/// Keeps the top bar on screen. The View menu, the palette button and Settings all show this one.
+struct TopBarToggle: View {
+    var title = "Always Show Top Bar"
+    @AppStorage("autoHideToolbar") private var autoHideToolbar = true
+
+    var body: some View {
+        Toggle(title, isOn: Binding(get: { !autoHideToolbar }, set: { autoHideToolbar = !$0 }))
+    }
+}
 
 /// Hides the window's whole top bar (traffic lights, title, toolbar) so the map gets the full
 /// window. Moving the mouse into the top strip reveals it; it hides again once the mouse has
