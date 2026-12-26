@@ -5,6 +5,14 @@ What this fork changes compared with the original
 For the original app's own history, see its
 [releases](https://github.com/binhphuong-ab/mindmap-markdown/releases).
 
+## 1.1.2 (2026-12-25)
+
+### Fixed
+
+- The app no longer opens each time an AI app starts. It opens when the AI app first uses a map. Until then the
+  helper answers for it, from a private file that's updated with your settings and removed when AI access is turned off.
+  After installing this version, open the app once so it can save that file.
+
 ## 1.1.1 (2026-12-23)
 
 ### Added

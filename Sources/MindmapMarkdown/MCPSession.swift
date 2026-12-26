@@ -18,6 +18,11 @@ typealias JSON = [String: Any]
     private var listeners: [String: Any] = [:]
     private var running: [String: Task<Void, Never>] = [:]
     private var lastTools: [String] = []
+    private var hidesMaps = false
+    /// The same as `listeners`, for the list of maps.
+    private var mapListeners: [String: Any] = [:]
+    /// Nil until the AI app wants to know which maps there are.
+    private var lastMaps: [String]?
 
     init(tools: AITools, send: @escaping (Data) -> Void) {
         self.tools = tools
@@ -73,7 +78,9 @@ typealias JSON = [String: Any]
                 ["role": "user", "content": ["type": "text", "text": prompt.message(params["arguments"] as? JSON ?? [:])]] as JSON]]
             if isModern { result["resultType"] = "complete" }
             answer(id, result)
-        case "resources/list": answer(id, list(["resources": tools.resources()]))
+        case "resources/list":
+            if !hidesMaps { lastMaps = tools.mapNames }
+            answer(id, list(["resources": hidesMaps ? [] : tools.resources()]))
         case "resources/templates/list":
             answer(id, list(["resourceTemplates": [["uriTemplate": "mindmap://map/{+map}", "name": "Mind map", "mimeType": "text/markdown",
                                                     "description": "A map's Markdown, by its name from list_maps."]]]))
@@ -105,41 +112,86 @@ typealias JSON = [String: Any]
                 running[key] = nil
             }
         case "subscriptions/listen":
-            let wants = (params["notifications"] as? JSON)?["toolsListChanged"] as? Bool ?? false
-            if wants { listeners[Self.key(id)] = id }
+            let wanted = params["notifications"] as? JSON ?? [:]
+            let accepted = wanted.filter { ["toolsListChanged", "resourcesListChanged"].contains($0.key) && $0.value as? Bool == true }
+            if accepted["toolsListChanged"] != nil { listeners[Self.key(id)] = id }
+            if accepted["resourcesListChanged"] != nil {
+                mapListeners[Self.key(id)] = id
+                if lastMaps == nil { lastMaps = tools.mapNames }
+            }
             post(["jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
-                  "params": ["_meta": [Self.meta + "subscriptionId": id], "notifications": wants ? ["toolsListChanged": true] : [:]] as JSON])
+                  "params": ["_meta": [Self.meta + "subscriptionId": id], "notifications": accepted] as JSON])
         default: fail(id, -32601, "Method not found: \(method)")
         }
     }
 
     /// Call after Settings change. Tells the AI app only if its list of tools is different now.
     func settingsChanged() {
+        checkMaps()
         let now = tools.available.map(\.name)
         guard now != lastTools else { return }
         lastTools = now
-        if isLegacy { post(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]) }
-        for id in listeners.values {
-            post(["jsonrpc": "2.0", "method": "notifications/tools/list_changed", "params": ["_meta": [Self.meta + "subscriptionId": id]]])
-        }
+        tell("tools", listeners)
+    }
+
+    /// Tells an AI app that asked which maps there are if that's different now.
+    func checkMaps() {
+        guard let lastMaps else { return }
+        let now = tools.mapNames
+        guard now != lastMaps else { return }
+        self.lastMaps = now
+        tell("resources", mapListeners)
+    }
+
+    private func tell(_ list: String, _ listeners: [String: Any]) {
+        let method = "notifications/\(list)/list_changed"
+        if isLegacy { post(["jsonrpc": "2.0", "method": method]) }
+        for id in listeners.values { post(["jsonrpc": "2.0", "method": method, "params": ["_meta": [Self.meta + "subscriptionId": id]]]) }
     }
 
     func close() {
         running.values.forEach { $0.cancel() }
         running = [:]
         listeners = [:]
+        mapListeners = [:]
+        lastMaps = nil
     }
 
     private func cancel(_ id: Any) {
         let key = Self.key(id)
         running.removeValue(forKey: key)?.cancel()
         listeners[key] = nil
+        mapListeners[key] = nil
     }
 
     /// The name comes from the other side, so it's only ever shown, and kept short.
     private func remember(_ client: JSON) {
         let name = (client["title"] as? String ?? client["name"] as? String ?? "").filter { !$0.isNewline }.prefix(40)
         if !name.trimmingCharacters(in: .whitespaces).isEmpty { clientName = String(name) }
+    }
+
+    // MARK: Answers for when the app isn't open
+
+    /// What the helper needs to greet an AI app without opening this one, as it would be answered
+    /// now: `legacy` and `modern` hold the result for each method. No map is named in it.
+    static func startAnswers(tools: AITools) -> JSON {
+        func results(_ methods: [String], _ params: JSON) -> JSON {
+            var results: JSON = [:]
+            for method in methods {
+                let session = MCPSession(tools: tools) { data in
+                    results[method] = ((try? JSONSerialization.jsonObject(with: data)) as? JSON)?["result"]
+                }
+                // Which maps there are is only known, and only told, while the app is open.
+                session.hidesMaps = true
+                let message: JSON = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+                if let line = try? JSONSerialization.data(withJSONObject: message) { session.receive(line) }
+            }
+            return results
+        }
+        let lists = ["ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list"]
+        return ["legacyVersions": legacy, "modernVersion": modern,
+                "legacy": results(["initialize"] + lists, [:]),
+                "modern": results(["server/discover"] + lists, ["_meta": [meta + "protocolVersion": modern]])]
     }
 
     // MARK: Messages
@@ -159,7 +211,7 @@ typealias JSON = [String: Any]
         return Self.instructions + (notes.isEmpty ? "" : "\n\nThe person's own wishes for their maps:\n" + notes)
     }
 
-    private static let capabilities: JSON = ["tools": ["listChanged": true], "prompts": JSON(), "resources": JSON()]
+    private static let capabilities: JSON = ["tools": ["listChanged": true], "prompts": JSON(), "resources": ["listChanged": true]]
 
     private static var info: JSON {
         ["name": "mindmap-markdown", "title": "Mindmap Markdown",
