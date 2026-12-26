@@ -12,6 +12,7 @@ import SwiftUI
     private let path: String
     private var listener: SocketListener?
     private var sessions: [ObjectIdentifier: MCPSession] = [:]
+    private var mapCheck: Timer?
 
     init(path: String, tools: AITools? = nil) {
         self.path = path
@@ -69,6 +70,11 @@ import SwiftUI
                 self?.refreshClients()
             }
             listener = new
+            // Maps come and go in Finder and through sync too, so nothing else says when to look.
+            mapCheck = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sessions.values.forEach { $0.checkMaps() } }
+            }
+            mapCheck?.tolerance = 5
             problem = nil
             NSLog("Mindmap Markdown: AI access is on")
         } catch {
@@ -81,6 +87,8 @@ import SwiftUI
         guard let listener else { return }
         listener.close()
         self.listener = nil
+        mapCheck?.invalidate()
+        mapCheck = nil
         sessions.values.forEach { $0.close() }
         sessions = [:]
         refreshClients()

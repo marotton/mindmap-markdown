@@ -670,6 +670,9 @@ import CryptoKit
     // MARK: Maps as resources
 
     /// Every map, for AI apps that let people pick one.
+    /// Which maps there are, without opening them.
+    var mapNames: [String] { access().allows(.read) ? maps().map(name) : [] }
+
     func resources() -> [JSON] {
         guard access().allows(.read) else { return [] }
         return maps().compactMap { file in

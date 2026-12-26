@@ -19,6 +19,10 @@ typealias JSON = [String: Any]
     private var running: [String: Task<Void, Never>] = [:]
     private var lastTools: [String] = []
     private var hidesMaps = false
+    /// The same as `listeners`, for the list of maps.
+    private var mapListeners: [String: Any] = [:]
+    /// Nil until the AI app wants to know which maps there are.
+    private var lastMaps: [String]?
 
     init(tools: AITools, send: @escaping (Data) -> Void) {
         self.tools = tools
@@ -74,7 +78,9 @@ typealias JSON = [String: Any]
                 ["role": "user", "content": ["type": "text", "text": prompt.message(params["arguments"] as? JSON ?? [:])]] as JSON]]
             if isModern { result["resultType"] = "complete" }
             answer(id, result)
-        case "resources/list": answer(id, list(["resources": hidesMaps ? [] : tools.resources()]))
+        case "resources/list":
+            if !hidesMaps { lastMaps = tools.mapNames }
+            answer(id, list(["resources": hidesMaps ? [] : tools.resources()]))
         case "resources/templates/list":
             answer(id, list(["resourceTemplates": [["uriTemplate": "mindmap://map/{+map}", "name": "Mind map", "mimeType": "text/markdown",
                                                     "description": "A map's Markdown, by its name from list_maps."]]]))
@@ -107,9 +113,12 @@ typealias JSON = [String: Any]
             }
         case "subscriptions/listen":
             let wanted = params["notifications"] as? JSON ?? [:]
-            // The helper is the one that sends news of resources, when the app opens.
             let accepted = wanted.filter { ["toolsListChanged", "resourcesListChanged"].contains($0.key) && $0.value as? Bool == true }
             if accepted["toolsListChanged"] != nil { listeners[Self.key(id)] = id }
+            if accepted["resourcesListChanged"] != nil {
+                mapListeners[Self.key(id)] = id
+                if lastMaps == nil { lastMaps = tools.mapNames }
+            }
             post(["jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
                   "params": ["_meta": [Self.meta + "subscriptionId": id], "notifications": accepted] as JSON])
         default: fail(id, -32601, "Method not found: \(method)")
@@ -118,25 +127,41 @@ typealias JSON = [String: Any]
 
     /// Call after Settings change. Tells the AI app only if its list of tools is different now.
     func settingsChanged() {
+        checkMaps()
         let now = tools.available.map(\.name)
         guard now != lastTools else { return }
         lastTools = now
-        if isLegacy { post(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]) }
-        for id in listeners.values {
-            post(["jsonrpc": "2.0", "method": "notifications/tools/list_changed", "params": ["_meta": [Self.meta + "subscriptionId": id]]])
-        }
+        tell("tools", listeners)
+    }
+
+    /// Tells an AI app that asked which maps there are if that's different now.
+    func checkMaps() {
+        guard let lastMaps else { return }
+        let now = tools.mapNames
+        guard now != lastMaps else { return }
+        self.lastMaps = now
+        tell("resources", mapListeners)
+    }
+
+    private func tell(_ list: String, _ listeners: [String: Any]) {
+        let method = "notifications/\(list)/list_changed"
+        if isLegacy { post(["jsonrpc": "2.0", "method": method]) }
+        for id in listeners.values { post(["jsonrpc": "2.0", "method": method, "params": ["_meta": [Self.meta + "subscriptionId": id]]]) }
     }
 
     func close() {
         running.values.forEach { $0.cancel() }
         running = [:]
         listeners = [:]
+        mapListeners = [:]
+        lastMaps = nil
     }
 
     private func cancel(_ id: Any) {
         let key = Self.key(id)
         running.removeValue(forKey: key)?.cancel()
         listeners[key] = nil
+        mapListeners[key] = nil
     }
 
     /// The name comes from the other side, so it's only ever shown, and kept short.

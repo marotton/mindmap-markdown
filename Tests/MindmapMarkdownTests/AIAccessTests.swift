@@ -317,6 +317,22 @@ import XCTest
         access.abilities.insert(.add); s.settingsChanged(); XCTAssertEqual(sent().count, 5)
     }
 
+    func testAIAppsHearWhichMapsThereAre() async throws {
+        let (old, toOld) = session(), (new, toNew) = session(), (quiet, toQuiet) = session()
+        send(old, ["jsonrpc": "2.0", "id": 0, "method": "initialize", "params": ["protocolVersion": "2025-11-25"]])
+        send(old, ["jsonrpc": "2.0", "id": 1, "method": "resources/list"])
+        send(new, modern("L", "subscriptions/listen", ["notifications": ["resourcesListChanged": true]]))
+        send(quiet, ["jsonrpc": "2.0", "id": 0, "method": "initialize", "params": ["protocolVersion": "2025-11-25"]])
+        func check() { [old, new, quiet].forEach { $0.checkMaps() } }
+        check(); XCTAssertEqual([toOld().count, toNew().count, toQuiet().count], [2, 1, 1], "nothing changed")
+        try file("maps/New.md", "---\ntype: mindmap\n---\n# New\n")
+        check(); check(); XCTAssertEqual([toOld().count, toNew().count, toQuiet().count], [3, 2, 1], "once, and only if it asked")
+        XCTAssertEqual(toOld()[2]["method"] as? String, "notifications/resources/list_changed")
+        XCTAssertEqual(((toNew()[1]["params"] as! JSON)["_meta"] as! JSON)["io.modelcontextprotocol/subscriptionId"] as? String, "L")
+        send(new, ["jsonrpc": "2.0", "method": "notifications/cancelled", "params": ["requestId": "L"]])
+        access.abilities.remove(.read); check(); XCTAssertEqual([toOld().count, toNew().count], [4, 2])
+    }
+
     func testOlderProtocolAndErrors() async throws {
         let (s, sent) = session()
         send(s, ["jsonrpc": "2.0", "id": 0, "method": "initialize", "params": ["protocolVersion": "2025-06-18", "capabilities": JSON(), "clientInfo": ["name": "Old"]]])
