@@ -439,7 +439,7 @@ import XCTest
         try say(["jsonrpc": "2.0", "method": "notifications/initialized"])
         try say(old(1, "tools/list")); try say(old(2, "prompts/list")); try say(old(3, "resources/list")); try say(old(4, "ping"))
         try say(modern("d", "server/discover")); try say(modern("t", "tools/list"))
-        try say(modern("L", "subscriptions/listen", ["notifications": ["toolsListChanged": true]]))
+        try say(modern("L", "subscriptions/listen", ["notifications": ["toolsListChanged": true, "resourcesListChanged": true]]))
         try await wait(8)
         func result(_ n: Int) -> JSON { out.all[n]["result"] as? JSON ?? [:] }
         XCTAssertEqual(result(0)["protocolVersion"] as? String, "2025-06-18"); XCTAssertTrue((result(0)["instructions"] as? String)?.contains("Short titles") ?? false)
@@ -453,13 +453,35 @@ import XCTest
 
         // The app opens with one ability less. The next tool reaches it, and the AI app hears what's different.
         access.abilities.remove(.trash); server.update()
-        try say(old(6, "tools/call", ["name": "list_maps", "arguments": JSON()])); try await wait(13)
+        try say(old(6, "tools/call", ["name": "list_maps", "arguments": JSON()])); try await wait(14)
         XCTAssertEqual(server.clients, ["newclient"], "both introductions reached the app, and the last one counts")
         XCTAssertEqual(out.all[9...].compactMap { $0["method"] as? String }.sorted(),
-                       ["notifications/resources/list_changed", "notifications/tools/list_changed", "notifications/tools/list_changed"])
+                       ["notifications/resources/list_changed", "notifications/resources/list_changed", "notifications/tools/list_changed", "notifications/tools/list_changed"])
         XCTAssertTrue(out.all[9...].contains { $0["id"] as? Int == 6 && $0["result"] != nil })
         // The subscription reached the app too.
-        access.abilities.remove(.add); server.update(); try await wait(15)
+        access.abilities.remove(.add); server.update(); try await wait(16)
+    }
+
+    /// The current protocol lets an AI app give its name once, in `server/discover`.
+    func testTheAppLearnsWhoWasGreetedWithoutIt() async throws {
+        let socket = folder.appendingPathComponent("b/ai.sock").path, server = AIServer(path: socket, tools: tools); server.update(); server.stop()
+        defer { server.stop() }
+        let p = Process(), i = Pipe(), o = Pipe(); p.executableURL = helper; p.environment = ["MINDMAP_SOCKET": socket]; p.standardInput = i; p.standardOutput = o
+        try p.run(); defer { p.terminate() }
+        let greeted = expectation(description: "greeted"), answered = expectation(description: "answered")
+        o.fileHandleForReading.readabilityHandler = {
+            let text = String(decoding: $0.availableData, as: UTF8.self)
+            if text.contains("supportedVersions") { greeted.fulfill() }
+            if text.contains("structuredContent") { answered.fulfill() }
+        }
+        defer { o.fileHandleForReading.readabilityHandler = nil }
+        func say(_ m: JSON) throws { i.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: m) + Data("\n".utf8)) }
+        try say(modern(1, "server/discover")); await fulfillment(of: [greeted], timeout: 5)
+        server.update()
+        try say(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "list_maps", "arguments": JSON(),
+                 "_meta": ["io.modelcontextprotocol/protocolVersion": "2026-07-28"]] as JSON])
+        await fulfillment(of: [answered], timeout: 5)
+        XCTAssertEqual(server.clients, ["newclient"])
     }
 
     func testTheHelperEndToEnd() async throws {

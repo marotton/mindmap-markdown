@@ -157,12 +157,14 @@ func openConnection() -> Int32? {
 /// How the AI app introduced itself. A new connection hears it first, or the app wouldn't know
 /// whose suggestions are waiting.
 var hello: Message?
+/// The same for the current version, which may give its name only in `server/discover`.
+var discovery: Message?
 
 /// With `starting` off, only an app that's already open will do.
 func connected(starting: Bool = true) -> Int32? {
     if let fd = current() { return fd }
     guard let fd = starting ? openConnection() : connect() else { return nil }
-    if var again = hello {
+    for var again in [discovery, hello].compactMap({ $0 }) {
         again["id"] = "mindmap-mcp-hello"           // nobody waits for this answer
         if let data = try? JSONSerialization.data(withJSONObject: again) { _ = writeAll(fd, data + Data("\n".utf8)) }
     }
@@ -207,10 +209,11 @@ func answerAlone(_ message: Message, _ line: Data) -> Bool {
         return true
     }
     if method == "subscriptions/listen" {
-        let wants = (params["notifications"] as? Message)?["toolsListChanged"] as? Bool ?? false
+        let wanted = params["notifications"] as? Message ?? [:]
+        let accepted = wanted.filter { ["toolsListChanged", "resourcesListChanged"].contains($0.key) && $0.value as? Bool == true }
         state.lock(); subscriptions[key(id)] = line; state.unlock()
         return send(["jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
-                     "params": ["_meta": [meta + "subscriptionId": id], "notifications": wants ? ["toolsListChanged": true] : [:]] as Message])
+                     "params": ["_meta": [meta + "subscriptionId": id], "notifications": accepted] as Message])
     }
     guard var result = (saved[isModern ? "modern" : "legacy"] as? Message)?[method] as? Message else { return false }
     if method == "initialize", let wanted = params["protocolVersion"] as? String, older.contains(wanted) { result["protocolVersion"] = wanted }
@@ -226,21 +229,24 @@ func correct() {
         message["params"] = more
         if let data = try? JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes) { write(data + Data("\n".utf8)) }
     }
+    /// Older versions always hear it, the current one if it subscribed.
+    func tell(_ list: String) {
+        if hello != nil { changed(list) }
+        state.lock()
+        let listeners = subscriptions.values.compactMap(parse)
+        state.unlock()
+        for listener in listeners {
+            let wants = ((listener["params"] as? Message)?["notifications"] as? Message)?[list + "ListChanged"] as? Bool ?? false
+            if wants, let id = listener["id"] { changed(list, ["_meta": [meta + "subscriptionId": id]]) }
+        }
+    }
     if let told = toldTools, let saved = savedAnswers() {
         let isSame = ["legacy", "modern"].contains { ((saved[$0] as? Message)?["tools/list"] as? NSDictionary) == told }
         if !isSame {
-            if hello != nil { changed("tools") }
-            state.lock()
-            let listeners = subscriptions.values.compactMap(parse)
-            state.unlock()
-            for listener in listeners {
-                let wants = ((listener["params"] as? Message)?["notifications"] as? Message)?["toolsListChanged"] as? Bool ?? false
-                if wants, let id = listener["id"] { changed("tools", ["_meta": [meta + "subscriptionId": id]]) }
-            }
+            tell("tools")
         }
     }
-    // The current version asks for the maps again by itself: that answer is never kept.
-    if toldNoMaps, hello != nil { changed("resources") }
+    if toldNoMaps { tell("resources") }
     toldTools = nil
     toldNoMaps = false
 }
@@ -303,6 +309,11 @@ if CommandLine.arguments.count > 1 { exit(runCommand(Array(CommandLine.arguments
 
 // MARK: As an MCP server
 
+func remember(_ message: Message?, _ method: String?) {
+    if method == "initialize" { hello = message }
+    if method == "server/discover" { discovery = message }
+}
+
 while let line = readLine(strippingNewline: true) {
     guard !line.isEmpty else { continue }
     let data = Data(line.utf8), message = parse(data), method = message?["method"] as? String
@@ -312,7 +323,7 @@ while let line = readLine(strippingNewline: true) {
     }
     var isSent = false
     if let message, connected(starting: false) == nil, answerAlone(message, data) {
-        if method == "initialize" { hello = message }
+        remember(message, method)
         continue
     }
     for _ in 0..<2 where !isSent {
@@ -332,7 +343,7 @@ while let line = readLine(strippingNewline: true) {
         if !isMine { isSent = true }            // the other thread has answered
     }
     if !isSent, let id { explain(id, isOff) }
-    if method == "initialize" { hello = message }
+    remember(message, method)
 }
 // The AI app closed the connection. Let answers that are on their way finish.
 for _ in 0..<100 {

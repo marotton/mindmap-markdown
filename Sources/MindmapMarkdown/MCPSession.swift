@@ -106,10 +106,12 @@ typealias JSON = [String: Any]
                 running[key] = nil
             }
         case "subscriptions/listen":
-            let wants = (params["notifications"] as? JSON)?["toolsListChanged"] as? Bool ?? false
-            if wants { listeners[Self.key(id)] = id }
+            let wanted = params["notifications"] as? JSON ?? [:]
+            // The helper is the one that sends news of resources, when the app opens.
+            let accepted = wanted.filter { ["toolsListChanged", "resourcesListChanged"].contains($0.key) && $0.value as? Bool == true }
+            if accepted["toolsListChanged"] != nil { listeners[Self.key(id)] = id }
             post(["jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
-                  "params": ["_meta": [Self.meta + "subscriptionId": id], "notifications": wants ? ["toolsListChanged": true] : [:]] as JSON])
+                  "params": ["_meta": [Self.meta + "subscriptionId": id], "notifications": accepted] as JSON])
         default: fail(id, -32601, "Method not found: \(method)")
         }
     }
